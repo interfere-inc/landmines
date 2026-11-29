@@ -54,6 +54,17 @@ const noCommentsOptions = z
   ])
   .or(z.tuple([]));
 
+function leading(node: ESTree.Node) {
+  const target =
+    node.type === "ExportNamedDeclaration" ||
+    node.type === "ExportDefaultDeclaration"
+      ? node.declaration
+      : node;
+  const [decorator] = target && "decorators" in target ? target.decorators : [];
+
+  return decorator && decorator.range[0] < node.range[0] ? decorator : node;
+}
+
 export const noComments = defineRule({
   meta: {
     type: "suggestion",
@@ -99,6 +110,12 @@ export const noComments = defineRule({
     )[] = [];
 
     function document(node: ESTree.Node) {
+      for (const anchor of new Set([node, leading(node)])) {
+        attach(anchor);
+      }
+    }
+
+    function attach(node: ESTree.Node) {
       const comments = source.getCommentsBefore(node);
       let [start] = node.range;
 
