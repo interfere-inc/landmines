@@ -109,6 +109,8 @@ test("max-files-per-directory ignores tests, generated files and declaration fil
     ),
     "schema.generated.ts": "export const value = 1;\n",
     "types.d.ts": "export type Value = 1;\n",
+    "types.d.mts": "export type Value = 1;\n",
+    "types.d.cts": "export type Value = 1;\n",
   };
 
   expect(
@@ -149,11 +151,14 @@ test("max-file-lines reports a long file and accepts a short one", () => {
   expect(run("max-file-lines", { "short.ts": lines(500) })).toStrictEqual([]);
 });
 
-test("max-file-lines ignores tests and generated files", () => {
+test("max-file-lines ignores tests, generated files and declaration files", () => {
   expect(
     run("max-file-lines", {
       "long.test.ts": lines(900),
       "schema.generated.ts": lines(900),
+      "types.d.ts": lines(900),
+      "types.d.mts": lines(900),
+      "types.d.cts": lines(900),
       "marked.ts": `// @generated\n${lines(900)}`,
     }),
   ).toStrictEqual([]);
