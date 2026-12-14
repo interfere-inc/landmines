@@ -315,7 +315,9 @@ export const noFlakeMasking = defineRule({
           callee.name === "defineConfig" &&
           playwrightImport(source, callee)
         ) {
-          inspectRetries(node.arguments[0]);
+          for (const argument of node.arguments) {
+            inspectRetries(argument);
+          }
 
           return;
         }
