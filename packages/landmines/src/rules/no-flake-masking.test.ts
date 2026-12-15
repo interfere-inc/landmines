@@ -60,6 +60,8 @@ const retries = [
   'import { defineConfig } from "@playwright/test";\nimport baseConfig from "./base.config";\nexport default defineConfig(baseConfig, { retries: 2 });',
   'import { defineConfig } from "@playwright/test";\nimport baseConfig from "./base.config";\nexport default defineConfig(baseConfig, { retries: 0 }, { projects: [{ name: "chromium", retries: 3 }] });',
   'import { test } from "@playwright/test";\ntest.describe.configure({ retries: 2 });',
+  'import { defineConfig } from "@playwright/test";\nexport default defineConfig({}, { retries: 0 }, { retries: 2 });',
+  'import { defineConfig } from "@playwright/test";\nexport default defineConfig({ projects: [{ retries: 2 }] }, { retries: 0 });',
   'import { jest } from "@jest/globals";\njest.retryTimes(3);',
   "jest.retryTimes(1);",
 ];
@@ -127,6 +129,8 @@ const valid = [
   "const test = (name: string, input: string, at: Date) => name;\ntest('recording', 'r1', new Date());",
   'import { defineConfig } from "@playwright/test";\nexport default defineConfig({ retries: 0 });',
   'import { defineConfig } from "@playwright/test";\nimport baseConfig from "./base.config";\nexport default defineConfig(baseConfig, { retries: 0, projects: [{ name: "chromium", retries: 0 }] });',
+  'import { defineConfig } from "@playwright/test";\nexport default defineConfig({}, { retries: 2 }, { retries: 0 });',
+  'import { defineConfig } from "@playwright/test";\nexport default defineConfig({ retries: 2 }, { retries: 0 }, { timeout: 500 });',
   'import { defineConfig } from "vitest/config";\nexport default defineConfig({}, { retries: 2 });',
   "jest.retryTimes(0);",
   "export default defineConfig({ retries: 2 });",
