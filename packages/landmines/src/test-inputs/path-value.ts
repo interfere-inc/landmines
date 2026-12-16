@@ -208,7 +208,7 @@ export function pathFromUrl(value: string | undefined) {
   try {
     return fileURLToPath(value);
   } catch (error) {
-    if (error instanceof TypeError) {
+    if (error instanceof TypeError || error instanceof URIError) {
       return;
     }
 
