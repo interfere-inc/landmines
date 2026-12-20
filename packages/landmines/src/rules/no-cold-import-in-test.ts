@@ -3,6 +3,7 @@ import type { ESTree } from "@oxlint/plugins";
 import { z } from "zod";
 
 import { allowlistSchema, reportAllowed } from "../lib/allowlist.ts";
+import { isTestSupportFile } from "../lib/test-file.ts";
 
 type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
 
@@ -14,6 +15,8 @@ interface Load {
 }
 
 const warmers = new Set(["describe", "suite"]);
+
+const tests = new Set(["test", "it"]);
 
 const warmHooks = new Set(["beforeAll"]);
 
@@ -63,12 +66,13 @@ function functionName(node: FunctionNode) {
     : undefined;
 }
 
-function ownerOf(node: FunctionNode) {
+function ownerOf(node: FunctionNode, support: boolean) {
   const call = node.parent;
 
   if (call.type === "CallExpression" && call.arguments.includes(node)) {
     const root = callRoot(call.callee) ?? "";
-    const member = calleeMember(call.callee) ?? "";
+    const testApi = support || tests.has(root) || warmers.has(root);
+    const member = testApi ? (calleeMember(call.callee) ?? "") : "";
 
     if (hooks.has(root) || hooks.has(member)) {
       return "hook";
@@ -82,7 +86,7 @@ function ownerOf(node: FunctionNode) {
       return "warm";
     }
 
-    if (root === "test" || root === "it") {
+    if (tests.has(root)) {
       return "test";
     }
   }
@@ -144,6 +148,7 @@ export const noColdImportInTest = defineRule({
     },
   },
   create(context) {
+    const support = isTestSupportFile(context.physicalFilename);
     const stack: (Owner | undefined)[] = [];
     const warm = new Set<string>();
     const inTests: Load[] = [];
@@ -160,7 +165,7 @@ export const noColdImportInTest = defineRule({
     }
 
     function enter(node: FunctionNode) {
-      stack.push(ownerOf(node));
+      stack.push(ownerOf(node, support));
     }
 
     function exit() {
