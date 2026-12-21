@@ -87,7 +87,7 @@ Requires Oxlint 1.81 or later and Node 22.18 or later.
 | `no-parameter-branch`        | Branching on a `test.each` parameter inside the test body. Put the expected value in the case table.                                                                                                                                                                              |
 | `no-imported-mutation`       | Assigning to, defining or deleting properties of an imported module's object (`env.X = …`, `Object.assign(env, …)`, `Reflect.deleteProperty(env, …)`) in test, fixture and test-utils files. Pass values through options, bindings or a scoped override such as `withEnv`.        |
 | `no-elapsed-time-bound`      | Upper bounds on elapsed wall-clock time (`expect(Date.now() - start).toBeLessThan(…)`), which fail on a loaded runner. Assert deadline ordering instead.                                                                                                                          |
-| `no-cold-start-in-test`      | Spawning a process, browser, Miniflare or Wrangler runtime inside a test body or a test-scoped `test.extend` fixture, so the test timeout measures a cold start. Start it in `beforeAll` or a `{ scope: "worker" }` fixture.                                                      |
+| `no-cold-start-in-test`      | Spawning a process, browser, Miniflare or Wrangler runtime, or running a toolchain build, inside a test body or a test-scoped `test.extend` fixture, so the test timeout measures a cold start. Start it in `beforeAll` or a `{ scope: "worker" }` fixture.                       |
 | `no-cold-import-in-test`     | A dynamic `import()` only a test reaches, so the test timeout measures a cold module load. Import it once at module scope or in `beforeAll`.                                                                                                                                      |
 | `no-styling-class-assertion` | Asserting Tailwind colour or visibility classes in `*.browser.test.tsx`. Assert the accessible state they encode.                                                                                                                                                                 |
 | `no-clipboard-read-text`     | `navigator.clipboard.readText()` in `*.browser.test.*` files, which share one clipboard across parallel files.                                                                                                                                                                    |
@@ -131,6 +131,25 @@ Pass `harnessModules` to also cover modules that re-export it:
   "landmines/no-cold-start-in-test": [
     "error",
     { "harnessModules": ["@acme/test-utils/workers"] }
+  ]
+}
+```
+
+It also reports in-process toolchain builds, matched by import binding:
+`build` from `vite`, `esbuild`, `rolldown` and `tsdown`, esbuild's `buildSync`,
+and `webpack`. Pass `builders` to replace that list, naming the module and the
+export (`default` for a default export):
+
+```json
+{
+  "landmines/no-cold-start-in-test": [
+    "error",
+    {
+      "builders": [
+        { "from": "vite", "name": "build" },
+        { "from": "@acme/bundler", "name": "bundle" }
+      ]
+    }
   ]
 }
 ```

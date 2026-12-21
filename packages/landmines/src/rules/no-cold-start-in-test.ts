@@ -4,20 +4,29 @@ import type { ESTree, Scope, SourceCode } from "@oxlint/plugins";
 import { z } from "zod";
 
 import { allowlistProperties, reportAllowed } from "../lib/allowlist.ts";
+import {
+  defaultBuilders,
+  isPromisify,
+  startsDirectly,
+  startsMember,
+} from "../lib/cold-start.ts";
+import type { Builder } from "../lib/cold-start.ts";
 
 const coldStartOptions = z
-  .tuple([z.looseObject({ harnessModules: z.array(z.string()).optional() })])
+  .tuple([
+    z.looseObject({
+      harnessModules: z.array(z.string()).optional(),
+      builders: z
+        .array(z.object({ from: z.string(), name: z.string() }))
+        .optional(),
+    }),
+  ])
   .or(z.tuple([]));
 
-const processes = new Set([
-  "spawn",
-  "spawnSync",
-  "exec",
-  "execSync",
-  "execFile",
-  "execFileSync",
-  "fork",
-]);
+interface Settings {
+  harness: readonly string[];
+  builders: readonly Builder[];
+}
 
 const hooks = new Set([
   "beforeAll",
@@ -221,7 +230,10 @@ function imported(source: SourceCode, node: ESTree.Node) {
         };
       }
 
-      return { module: parent.source.value, name: "*" };
+      return {
+        module: parent.source.value,
+        name: definition.type === "ImportDefaultSpecifier" ? "default" : "*",
+      };
     }
 
     return null;
@@ -259,7 +271,7 @@ function initializer(source: SourceCode, node: ESTree.Node) {
 function promisified(
   source: SourceCode,
   node: ESTree.Node | null,
-  harness: readonly string[],
+  settings: Settings,
 ) {
   if (node?.type !== "CallExpression") {
     return false;
@@ -273,20 +285,16 @@ function promisified(
 
   const { callee } = node;
 
-  const binding =
-    callee.type === "MemberExpression"
-      ? imported(source, callee.object)
-      : imported(source, callee);
-
-  const name =
-    callee.type === "MemberExpression" && callee.property.type === "Identifier"
-      ? callee.property.name
-      : binding?.name;
+  if (callee.type === "MemberExpression") {
+    return (
+      callee.property.type === "Identifier" &&
+      isPromisify(imported(source, callee.object), callee.property.name) &&
+      coldStart(source, target, settings)
+    );
+  }
 
   return (
-    /^(?:node:)?util$/u.test(binding?.module ?? "") &&
-    name === "promisify" &&
-    coldStart(source, target, harness)
+    isPromisify(imported(source, callee)) && coldStart(source, target, settings)
   );
 }
 
@@ -310,40 +318,18 @@ function testHarness(
 const coldStart: (
   source: SourceCode,
   callee: ESTree.Node,
-  harness: readonly string[],
-) => boolean = (source, callee, harness) => {
+  settings: Settings,
+) => boolean = (source, callee, settings) => {
   if (callee.type === "CallExpression") {
-    return promisified(source, callee, harness);
+    return promisified(source, callee, settings);
   }
 
   if (callee.type === "Identifier") {
     const binding = imported(source, callee);
 
-    if (!binding) {
-      return promisified(source, initializer(source, callee), harness);
-    }
-
-    if (/^(?:node:)?child_process$/u.test(binding.module)) {
-      return processes.has(binding.name);
-    }
-
-    if (binding.module === "execa") {
-      return ["execa", "execaSync", "$", "*"].includes(binding.name);
-    }
-
-    if (binding.module === "vitest/node") {
-      return ["createVitest", "startVitest"].includes(binding.name);
-    }
-
-    if (binding.module === "miniflare") {
-      return binding.name === "Miniflare";
-    }
-
-    if (binding.module === "wrangler") {
-      return ["unstable_dev", "unstable_startWorker"].includes(binding.name);
-    }
-
-    return binding.name === "generateProject";
+    return binding
+      ? startsDirectly(binding, settings.builders)
+      : promisified(source, initializer(source, callee), settings);
   }
 
   if (
@@ -372,41 +358,14 @@ const coldStart: (
 
   if (
     harnessRestarts.has(name) &&
-    testHarness(source, initializer(source, callee.object), harness)
+    testHarness(source, initializer(source, callee.object), settings.harness)
   ) {
     return true;
   }
 
   const binding = imported(source, callee.object);
 
-  if (!binding) {
-    return false;
-  }
-
-  if (/^(?:node:)?child_process$/u.test(binding.module)) {
-    return processes.has(name);
-  }
-
-  if (
-    ["playwright", "@playwright/test", "playwright-core"].includes(
-      binding.module,
-    )
-  ) {
-    return (
-      name === "launch" &&
-      ["chromium", "firefox", "webkit"].includes(binding.name)
-    );
-  }
-
-  if (binding.module === "vitest/node") {
-    return name === "createVitest" || name === "startVitest";
-  }
-
-  if (binding.module === "wrangler") {
-    return name === "unstable_dev" || name === "unstable_startWorker";
-  }
-
-  return false;
+  return binding !== null && startsMember(binding, name, settings.builders);
 };
 
 function functionName(node: FunctionNode) {
@@ -430,6 +389,18 @@ export const noColdStartInTest = defineRule({
         properties: {
           ...allowlistProperties,
           harnessModules: { type: "array", items: { type: "string" } },
+          builders: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                from: { type: "string" },
+                name: { type: "string" },
+              },
+              required: ["from", "name"],
+              additionalProperties: false,
+            },
+          },
         },
         additionalProperties: false,
       },
@@ -439,16 +410,19 @@ export const noColdStartInTest = defineRule({
         "Keep process and runtime cold starts outside test assertion budgets.",
     },
     messages: {
-      cold: "Starting a process or runtime inside a test body makes the 5 s test budget measure a cold start instead of the assertion, and fails under CI load. Start it once in beforeAll (or a shared fixture) and keep only the assertion in the test.",
+      cold: "Starting a process, runtime or toolchain build inside a test body makes the 5 s test budget measure a cold start instead of the assertion, and fails under CI load. Start it once in beforeAll (or a shared fixture) and keep only the assertion in the test.",
       coldFixture:
-        'Starting a process or runtime in a test-scoped fixture spends the 5 s budget of every test that uses it on a cold start, because fixture setup counts against the test timeout. Declare the fixture with { scope: "worker" } (or "file" in Vitest) so it starts once outside the test timeout.',
+        'Starting a process, runtime or toolchain build in a test-scoped fixture spends the 5 s budget of every test that uses it on a cold start, because fixture setup counts against the test timeout. Declare the fixture with { scope: "worker" } (or "file" in Vitest) so it starts once outside the test timeout.',
       stale:
         "This file now has {{count}} cold starts; lower its no-cold-start-in-test allowlist entry for {{path}} to {{count}}, or remove the entry at 0.",
     },
   },
   create(context) {
     const [options] = coldStartOptions.parse(context.options);
-    const harness = options?.harnessModules ?? [];
+    const settings: Settings = {
+      harness: options?.harnessModules ?? [],
+      builders: options?.builders ?? defaultBuilders,
+    };
     const source = context.sourceCode;
     const violations: ESTree.Node[] = [];
     const fixtures = new WeakSet<ESTree.Node>();
@@ -492,7 +466,7 @@ export const noColdStartInTest = defineRule({
     ) {
       const helper = enclosingHelper();
 
-      if (coldStart(source, callee, harness)) {
+      if (coldStart(source, callee, settings)) {
         violate(node, inTest(source, node));
 
         if (helper !== undefined) {
@@ -533,7 +507,7 @@ export const noColdStartInTest = defineRule({
         inspect(node, node.callee);
       },
       TaggedTemplateExpression(node) {
-        if (coldStart(source, node.tag, harness)) {
+        if (coldStart(source, node.tag, settings)) {
           violate(node, inTest(source, node));
         }
       },

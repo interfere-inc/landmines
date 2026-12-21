@@ -95,6 +95,67 @@ test.each([
   ).toStrictEqual([]);
 });
 
+test.each([
+  ['import { build } from "vite";', 'await build({ root: "app" })'],
+  ['import { build as bundle } from "esbuild";', "await bundle({})"],
+  ['import { buildSync } from "esbuild";', "buildSync({})"],
+  ['import * as esbuild from "esbuild";', "await esbuild.build({})"],
+  ['import esbuild from "esbuild";', "await esbuild.build({})"],
+  ['import { build } from "rolldown";', "await build({})"],
+  ['import { build } from "tsdown";', "await build({})"],
+  ['import webpack from "webpack";', "webpack({})"],
+  ['import { webpack } from "webpack";', "webpack({})"],
+])(
+  "reports an in-process toolchain build in a test: %s %s",
+  (imports, call) => {
+    expect(
+      linter
+        .verify(`${imports} test("x", async () => { ${call}; });`, config)
+        .map(({ messageId }) => messageId),
+    ).toStrictEqual(["cold"]);
+  },
+);
+
+test.each([
+  'import { build } from "vite"; beforeAll(async () => { await build({}); });',
+  'import { build } from "vite"; await build({}); test("x", () => {});',
+  'import { createServer } from "vite"; test("x", async () => { await createServer({}); });',
+  'import { transform } from "esbuild"; test("x", async () => { await transform(""); });',
+  'import { build } from "./build"; test("x", async () => { await build(); });',
+  'import { build } from "vite"; test("x", async () => { const build = () => 1; build(); });',
+  'import * as vite from "vite"; test("x", async () => { await vite.createServer(); });',
+])("allows builds outside tests and other toolchain calls: %s", (code) => {
+  expect(linter.verify(code, config)).toStrictEqual([]);
+});
+
+test("replaces the default builders when configured", () => {
+  const options = {
+    ...config,
+    rules: {
+      "testing/cold": [
+        "error",
+        { builders: [{ from: "@acme/bundler", name: "bundle" }] },
+      ],
+    },
+  } satisfies Linter.Config;
+
+  expect(
+    linter
+      .verify(
+        'import { bundle } from "@acme/bundler"; test("x", async () => { await bundle(); });',
+        options,
+      )
+      .map(({ messageId }) => messageId),
+  ).toStrictEqual(["cold"]);
+
+  expect(
+    linter.verify(
+      'import { build } from "vite"; test("x", async () => { await build(); });',
+      options,
+    ),
+  ).toStrictEqual([]);
+});
+
 test("enforces the exact lifecycle exception count", () => {
   const code = 'test("x", () => { Bun.spawn(["bun"]); });';
 
