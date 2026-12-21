@@ -1,5 +1,87 @@
 # @interfere/landmines
 
+## 0.5.0
+
+### Minor Changes
+
+- [#14](https://github.com/interfere-inc/landmines/pull/14) [`c5dd984`](https://github.com/interfere-inc/landmines/commit/c5dd984704ed574e7fef64711862ffb21c0e1081) Thanks [@neoromantic](https://github.com/neoromantic)! - `no-test-doubles` now understands `bun:test`: `mock.module()` and `mock(implementation)` are reported, `vi`/`jest` imported from `bun:test` behave like their Vitest/Jest counterparts, and files importing `bun:test` count as test code. Observation-only `mock()` and `spyOn()` stay allowed.
+
+- [#114](https://github.com/interfere-inc/landmines/pull/114) [`aff3617`](https://github.com/interfere-inc/landmines/commit/aff3617bec19c463e7597e61168130d825e05dd7) Thanks [@skve](https://github.com/skve)! - Report in-process toolchain builds (`vite`, `esbuild`, `rolldown` and `tsdown` `build`, and `webpack`) in `no-cold-start-in-test`, and add a `builders` option to replace that list.
+
+### Patch Changes
+
+- [#65](https://github.com/interfere-inc/landmines/pull/65) [`31cf3cf`](https://github.com/interfere-inc/landmines/commit/31cf3cf6b4dde4e5dbf3a10d89067ff485549125) Thanks [@shlomsh](https://github.com/shlomsh)! - Accept a per-file `allow` map with exact counts in `no-test-doubles`, alone or with `appFactories`, so an existing codebase can adopt the rule and ratchet down.
+
+- [#106](https://github.com/interfere-inc/landmines/pull/106) [`c4a3337`](https://github.com/interfere-inc/landmines/commit/c4a3337cb21ebdf6c2ad6a963cb26acf545c8026) Thanks [@wonderg](https://github.com/wonderg)! - Report nonzero retries in override objects passed to Playwright's `defineConfig`, including retries in their projects.
+
+- [#117](https://github.com/interfere-inc/landmines/pull/117) [`11b90be`](https://github.com/interfere-inc/landmines/commit/11b90bec6d1a0f307ec3b075360968f5c96267d7) Thanks [@skve](https://github.com/skve)! - `no-cold-import-in-test` keys helpers by declaration, counts `beforeAll(load)` and named test bodies, scopes `beforeAll` warm-ups to the suites that run after them, ignores `vi.mock(import(...))`, keeps `./foo.ts` and `./foo.js` apart, finds Vitest APIs by import binding, and names the configured test timeout instead of 5 s.
+
+- [#114](https://github.com/interfere-inc/landmines/pull/114) [`aff3617`](https://github.com/interfere-inc/landmines/commit/aff3617bec19c463e7597e61168130d825e05dd7) Thanks [@skve](https://github.com/skve)! - Report a test's call into a function or object method imported from a relative module when that function runs a dynamic `import()` the test file never warms, such as the lazy route behind a Worker's `fetch`, in `no-cold-import-in-test`.
+
+- [#117](https://github.com/interfere-inc/landmines/pull/117) [`11b90be`](https://github.com/interfere-inc/landmines/commit/11b90bec6d1a0f307ec3b075360968f5c96267d7) Thanks [@skve](https://github.com/skve)! - `no-cold-start-in-test` keys helpers by declaration, follows execa `` $`…` `` in helpers and named test bodies, reports a local function's start once where it is called, matches containers only from `testcontainers`, drops the name-only `generateProject` match (add it to `builders`), finds Vitest APIs by import binding, skips `aroundEach` and `onTestFailed` hooks, and names the configured test timeout instead of 5 s.
+
+- [#114](https://github.com/interfere-inc/landmines/pull/114) [`aff3617`](https://github.com/interfere-inc/landmines/commit/aff3617bec19c463e7597e61168130d825e05dd7) Thanks [@skve](https://github.com/skve)! - Report `no-cold-start-in-test` cold starts inside test-scoped `test.extend` fixtures, which count against the test timeout; fixtures declared with `{ scope: "file" }` or `{ scope: "worker" }` stay allowed.
+
+- [#114](https://github.com/interfere-inc/landmines/pull/114) [`aff3617`](https://github.com/interfere-inc/landmines/commit/aff3617bec19c463e7597e61168130d825e05dd7) Thanks [@skve](https://github.com/skve)! - Follow helpers imported from a relative path in `no-cold-start-in-test`, so a test that calls an exported function (or object method) whose body starts a process in another module is reported.
+
+- [#33](https://github.com/interfere-inc/landmines/pull/33) [`073c55b`](https://github.com/interfere-inc/landmines/commit/073c55b606ec1339e45c0e15b72eb1eb9dd8998f) Thanks [@shlomsh](https://github.com/shlomsh)! - `colocated-tests` no longer assigns an owner inside `src` to a test that also imports a production module outside `src`, such as an API handler or a script; it treats that test like any other cross-boundary test.
+
+- [#115](https://github.com/interfere-inc/landmines/pull/115) [`41bf96c`](https://github.com/interfere-inc/landmines/commit/41bf96ca67186e92b3a77332e0bc52e474ba6e68) Thanks [@skve](https://github.com/skve)! - Tell a detached unit test in `colocated-tests` to move beside its implementation, offering the local `test/` directory only to end-to-end, integration and Worker runtime suites, as `test-dir-only-cross-functional` requires.
+
+- [#116](https://github.com/interfere-inc/landmines/pull/116) [`19b8079`](https://github.com/interfere-inc/landmines/commit/19b8079cfd9ac85ea7e25a398fa9613440db1e4a) Thanks [@skve](https://github.com/skve)! - `no-conditional-expect` now reports an `expect` inside a promise rejection callback (`.catch(cb)` or the second argument of `.then`) and one that follows an `if (…) return` guard in the same block.
+
+- [#85](https://github.com/interfere-inc/landmines/pull/85) [`e6c0d8c`](https://github.com/interfere-inc/landmines/commit/e6c0d8c1c638f96735148bc5a4d47211785be780) Thanks [@Abhishek-B-R](https://github.com/Abhishek-B-R)! - `max-file-lines`, `max-exports-per-module` and `max-files-per-directory` now skip `.d.mts` and `.d.cts` declaration files, as they already skip `.d.ts`.
+
+- [#115](https://github.com/interfere-inc/landmines/pull/115) [`41bf96c`](https://github.com/interfere-inc/landmines/commit/41bf96ca67186e92b3a77332e0bc52e474ba6e68) Thanks [@skve](https://github.com/skve)! - Report the fixed-path reads in functions a test imports from a relative local module in `declared-test-inputs`, at the test's call site, and reads the module makes on import at the import.
+
+- [#108](https://github.com/interfere-inc/landmines/pull/108) [`0e36780`](https://github.com/interfere-inc/landmines/commit/0e367808919896083a07f16033e03db0b1dd96dd) Thanks [@magnesae](https://github.com/magnesae)! - Fix `declared-test-inputs` crashing with `URIError: URI malformed` on a `file:` URL with invalid percent-encoding, such as `new URL("file:///tmp/%E0%A4%A")`. The rule now treats that URL as an unresolvable path.
+
+- [#116](https://github.com/interfere-inc/landmines/pull/116) [`19b8079`](https://github.com/interfere-inc/landmines/commit/19b8079cfd9ac85ea7e25a398fa9613440db1e4a) Thanks [@skve](https://github.com/skve)! - `no-elapsed-time-bound` now respects the subtraction's direction, reports `end - start` between two clock reads in a test, and no longer lets `useFakeTimers({ toFake })` without `Date` or `performance`, or fake timers undone by `useRealTimers()`, hide a real-clock bound.
+
+- [#112](https://github.com/interfere-inc/landmines/pull/112) [`973da22`](https://github.com/interfere-inc/landmines/commit/973da22340474d5dc7ba2fbcb07e3c72f8880862) Thanks [@skve](https://github.com/skve)! - Report `no-fixed-sleep` for awaited `async` helpers that await a sleep, including a `Promise.withResolvers()` promise resolved by `setTimeout`, and for sleep helpers imported from a relative path.
+
+- [#112](https://github.com/interfere-inc/landmines/pull/112) [`973da22`](https://github.com/interfere-inc/landmines/commit/973da22340474d5dc7ba2fbcb07e3c72f8880862) Thanks [@skve](https://github.com/skve)! - Find `no-fixed-sleep` tests and hooks called through import aliases, variables, destructuring, namespace members such as `vitest["test"]`, and `.each` tables assigned to a variable.
+
+- [#118](https://github.com/interfere-inc/landmines/pull/118) [`bb43979`](https://github.com/interfere-inc/landmines/commit/bb43979f444270bc6059ee4fc1e2fc032df0a6e4) Thanks [@skve](https://github.com/skve)! - Resolve `no-flake-masking` test APIs through import aliases and `const` options or callback bindings, and stop treating a `describe` or `it` imported from an unrelated local module as a test API.
+
+- [#112](https://github.com/interfere-inc/landmines/pull/112) [`973da22`](https://github.com/interfere-inc/landmines/commit/973da22340474d5dc7ba2fbcb07e3c72f8880862) Thanks [@skve](https://github.com/skve)! - Accept an `allow` per-file exact-count map in `no-inline-hex-encoding`, so a project can keep its one shared hex helper while `Uint8Array.prototype.toHex()` is unavailable.
+
+- [#115](https://github.com/interfere-inc/landmines/pull/115) [`41bf96c`](https://github.com/interfere-inc/landmines/commit/41bf96ca67186e92b3a77332e0bc52e474ba6e68) Thanks [@skve](https://github.com/skve)! - Count only the files `.gitignore` and `.oxlintrc.json` `ignorePatterns` leave to oxlint in `max-files-per-directory`, and report a folder from its first linted file, so an ignored file neither raises the count nor hides the folder.
+
+- [#115](https://github.com/interfere-inc/landmines/pull/115) [`41bf96c`](https://github.com/interfere-inc/landmines/commit/41bf96ca67186e92b3a77332e0bc52e474ba6e68) Thanks [@skve](https://github.com/skve)! - Allow explicit return types on mutually recursive top-level functions in `no-explicit-return-types`, which TypeScript needs annotated.
+
+- [#79](https://github.com/interfere-inc/landmines/pull/79) [`f499b3d`](https://github.com/interfere-inc/landmines/commit/f499b3da3470d689189ffefff004804f65cf0922) Thanks [@gaievskyi](https://github.com/gaievskyi)! - Preserve public API TSDoc written above a class's decorators in `no-comments`, as in Stencil, Angular and Lit components (`/** … */ @Component(…) export class …`). Documentation between the decorators and the class keeps working, and comments that aren't TSDoc or that document internal classes are still reported.
+
+- [#116](https://github.com/interfere-inc/landmines/pull/116) [`19b8079`](https://github.com/interfere-inc/landmines/commit/19b8079cfd9ac85ea7e25a398fa9613440db1e4a) Thanks [@skve](https://github.com/skve)! - `no-parameter-branch` no longer reports a branch that only chooses the `expect(…)` subject, or one on `test.for`'s second callback parameter, which is fixture context rather than case data.
+
+- [#84](https://github.com/interfere-inc/landmines/pull/84) [`a80931d`](https://github.com/interfere-inc/landmines/commit/a80931d082be2e439239d429c8341fbb032efa56) Thanks [@iyuzhang](https://github.com/iyuzhang)! - Recognize string-literal bracket notation in `no-silent-catch` and avoid treating computed identifiers as method names.
+
+- [#115](https://github.com/interfere-inc/landmines/pull/115) [`41bf96c`](https://github.com/interfere-inc/landmines/commit/41bf96ca67186e92b3a77332e0bc52e474ba6e68) Thanks [@skve](https://github.com/skve)! - Report `timeout` and `globalTimeout` in Playwright's `defineConfig`, at the top level and per project, in every config argument.
+
+- [#112](https://github.com/interfere-inc/landmines/pull/112) [`973da22`](https://github.com/interfere-inc/landmines/commit/973da22340474d5dc7ba2fbcb07e3c72f8880862) Thanks [@skve](https://github.com/skve)! - Report `no-unsignaled-poll` polls on recorder arrays read from an awaited call, such as `(await commands.readFixture()).requests` and its `.length`.
+
+- [#112](https://github.com/interfere-inc/landmines/pull/112) [`973da22`](https://github.com/interfere-inc/landmines/commit/973da22340474d5dc7ba2fbcb07e3c72f8880862) Thanks [@skve](https://github.com/skve)! - Report `no-unsignaled-poll` for Testing Library's `waitFor`, imported from any `@testing-library/*` package by name, alias or namespace, the same way as `vi.waitFor`, including block-bodied callbacks.
+
+- [#117](https://github.com/interfere-inc/landmines/pull/117) [`11b90be`](https://github.com/interfere-inc/landmines/commit/11b90bec6d1a0f307ec3b075360968f5c96267d7) Thanks [@skve](https://github.com/skve)! - `no-project-max-workers` allows `maxWorkers` in a project with its own `sequence.groupOrder`, which Vitest 5.1 applies, and no longer reports a root `vitest.config.*` that sets `test.name`.
+
+- [#118](https://github.com/interfere-inc/landmines/pull/118) [`bb43979`](https://github.com/interfere-inc/landmines/commit/bb43979f444270bc6059ee4fc1e2fc032df0a6e4) Thanks [@skve](https://github.com/skve)! - Match test and generated directory names only below the project root (the nearest `.git`, else `package.json`), so a checkout under a folder named `test`, `tests`, `__tests__` or `e2e` no longer flips `no-silent-catch`, `no-shared-signal`, `no-unsignaled-poll` and the size rules.
+
+- [#10](https://github.com/interfere-inc/landmines/pull/10) [`553a098`](https://github.com/interfere-inc/landmines/commit/553a098120ab618e3529f5a5f33cee3c219e498c) Thanks [@BleedingDev](https://github.com/BleedingDev)! - Recognize Rstest `rs` and `rstest` from `@rstest/core` and `effect-rstest` in `no-test-doubles`.
+
+- [#109](https://github.com/interfere-inc/landmines/pull/109) [`e8510fa`](https://github.com/interfere-inc/landmines/commit/e8510fa3ba4ae251bbec29fbef8df9c50dd1f1b8) Thanks [@anganger](https://github.com/anganger)! - Stop `no-cold-import-in-test` from reporting dynamic imports in production callbacks such as vue-router's `router.beforeEach`. A hook name called as a method now counts only on `test`, `it`, `describe`, or `suite`, or inside a test support file. Remove any `allow` entries added for those reports.
+
+- [#117](https://github.com/interfere-inc/landmines/pull/117) [`11b90be`](https://github.com/interfere-inc/landmines/commit/11b90bec6d1a0f307ec3b075360968f5c96267d7) Thanks [@skve](https://github.com/skve)! - `no-self-container-query` allows child variants such as `*:@md:grid`, queries that an enclosing JSX element's `@container` answers, and ignores strings passed to calls other than class joiners like `cn` or `clsx`.
+
+- [#116](https://github.com/interfere-inc/landmines/pull/116) [`19b8079`](https://github.com/interfere-inc/landmines/commit/19b8079cfd9ac85ea7e25a398fa9613440db1e4a) Thanks [@skve](https://github.com/skve)! - `no-silent-catch` now reports a rejection handler whose block body only returns nothing, `undefined` or `null`, such as `void p.catch(() => { return undefined; })`, like the expression form `() => undefined`.
+
+- [#113](https://github.com/interfere-inc/landmines/pull/113) [`b2c1a23`](https://github.com/interfere-inc/landmines/commit/b2c1a236363735d29c88897646ee50427ff9a099) Thanks [@anganger](https://github.com/anganger)! - Check msw 3 networks built with `defineNetwork` in `strict-msw`. `network.enable()` is now reported unless `defineNetwork` or a `configure` call on the same binding sets `onUnhandledFrame` to `"error"` or a handler.
+
+- [#118](https://github.com/interfere-inc/landmines/pull/118) [`bb43979`](https://github.com/interfere-inc/landmines/commit/bb43979f444270bc6059ee4fc1e2fc032df0a6e4) Thanks [@skve](https://github.com/skve)! - Match `no-test-doubles` test directories only below the project root, so a checkout under a directory named `test` or `tests` no longer treats every file as test code.
+
+- [#30](https://github.com/interfere-inc/landmines/pull/30) [`2356888`](https://github.com/interfere-inc/landmines/commit/235688802f29bc0bb89fd3abd87b98eea8cdcf9f) Thanks [@Afloat16](https://github.com/Afloat16)! - Keep colocated-tests diagnostics working for unsaved editor documents by resolving the existing portion of their paths before checking ownership.
+
+- [#116](https://github.com/interfere-inc/landmines/pull/116) [`19b8079`](https://github.com/interfere-inc/landmines/commit/19b8079cfd9ac85ea7e25a398fa9613440db1e4a) Thanks [@skve](https://github.com/skve)! - `no-test-doubles` now reports object literals cast to a Workers runtime type such as `Env`, `ExecutionContext` or `DurableObjectState`, and test classes that implement one, so hand-built fake bindings no longer pass.
+
 ## 0.4.0
 
 ### Minor Changes
