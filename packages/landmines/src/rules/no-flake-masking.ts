@@ -256,28 +256,36 @@ export const noFlakeMasking = defineRule({
       }
     }
 
-    function inspectRetries(node: ESTree.Node | undefined | null) {
-      if (node?.type !== "ObjectExpression") {
-        return;
-      }
+    function inspectRetries(...nodes: (ESTree.Node | undefined | null)[]) {
+      let retry: ESTree.Node | undefined;
 
-      for (const property of node.properties) {
-        if (property.type !== "Property") {
+      for (const node of nodes) {
+        if (node?.type !== "ObjectExpression") {
           continue;
         }
 
-        const key = keyName(property);
+        for (const property of node.properties) {
+          if (property.type !== "Property") {
+            continue;
+          }
 
-        if (key === "retries" && !zero(property.value)) {
-          context.report({ node: property, messageId: "retry" });
-        } else if (
-          key === "projects" &&
-          property.value.type === "ArrayExpression"
-        ) {
-          for (const project of property.value.elements) {
-            inspectRetries(project);
+          const key = keyName(property);
+
+          if (key === "retries") {
+            retry = zero(property.value) ? undefined : property;
+          } else if (
+            key === "projects" &&
+            property.value.type === "ArrayExpression"
+          ) {
+            for (const project of property.value.elements) {
+              inspectRetries(project);
+            }
           }
         }
+      }
+
+      if (retry) {
+        context.report({ node: retry, messageId: "retry" });
       }
     }
 
@@ -315,7 +323,7 @@ export const noFlakeMasking = defineRule({
           callee.name === "defineConfig" &&
           playwrightImport(source, callee)
         ) {
-          inspectRetries(node.arguments[0]);
+          inspectRetries(...node.arguments);
 
           return;
         }
