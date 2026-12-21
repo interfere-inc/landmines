@@ -52,12 +52,46 @@ test.each([
   "beforeAll(async () => { await chromium.launch(); });",
   'test("x", () => { onTestFinished(async () => { await chromium.launch(); }); });',
   'test("x", () => { beforeEach(async () => { await chromium.launch(); }); });',
-  "test.extend({ browser: async ({}, use) => { await use(await chromium.launch()); } });",
   'test("x", () => { const chromium = { launch() {} }; chromium.launch(); });',
   "async function fixture() { return chromium.launch(); }",
 ])("allows hooks, fixtures and shadowed imports: %s", (code) => {
   expect(
     linter.verify(`import { chromium } from "playwright"; ${code}`, config),
+  ).toStrictEqual([]);
+});
+
+test.each([
+  'import { test as base } from "vitest"; const test = base.extend({ status: async ({}, use) => { await use(spawnSync("node").status); } });',
+  "test.extend({ browser: async ({}, use) => { await use(await chromium.launch()); } });",
+  'import { test as base } from "@playwright/test"; base.extend({ server: [async ({}, use) => { await use(spawnSync("node")); }, { auto: true }] });',
+  'test.extend({ server: [async ({}, use) => { await use(spawnSync("node")); }, { scope: "test" }] });',
+  'const api = test.extend({}); api.extend({ server: async ({}, use) => { await use(spawnSync("node")); } });',
+  'function start() { return spawnSync("node"); } test.extend({ server: async ({}, use) => { await use(start()); } });',
+])("reports a cold start in a test-scoped fixture: %s", (code) => {
+  expect(
+    linter
+      .verify(
+        `import { spawnSync } from "node:child_process"; import { chromium } from "playwright"; ${code}`,
+        config,
+      )
+      .map(({ messageId }) => messageId),
+  ).toStrictEqual(["coldFixture"]);
+});
+
+test.each([
+  'test.extend({ server: [async ({}, use) => { await use(spawnSync("node")); }, { scope: "worker" }] });',
+  'test.extend({ server: [async ({}, use) => { await use(spawnSync("node")); }, { scope: "file" }] });',
+  'test.extend({ server: [async ({}, use) => { await use(spawnSync("node")); }, { scope }] });',
+  'test.extend({ server: [async ({}, use) => { await use(spawnSync("node")); }, options] });',
+  'test.extend(async ({}, use) => { await use(spawnSync("node")); });',
+  'api.extend({ server: async () => spawnSync("node") });',
+  'const routes = { server: async () => spawnSync("node") };',
+])("allows shared fixtures and non-test extends: %s", (code) => {
+  expect(
+    linter.verify(
+      `import { spawnSync } from "node:child_process"; ${code}`,
+      config,
+    ),
   ).toStrictEqual([]);
 });
 

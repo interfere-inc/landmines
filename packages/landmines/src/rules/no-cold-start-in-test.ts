@@ -30,7 +30,11 @@ const hooks = new Set([
 
 const harnessRestarts = new Set(["listen", "update", "reset"]);
 
+const testModules = new Set(["vitest", "@playwright/test", "playwright/test"]);
+
 type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
+
+type Owner = "test" | "fixture";
 
 const rootName: (node: ESTree.Node) => string | undefined = (node) => {
   if (node.type === "CallExpression") {
@@ -48,7 +52,100 @@ const rootName: (node: ESTree.Node) => string | undefined = (node) => {
   return node.type === "Identifier" ? node.name : undefined;
 };
 
-function inTest(node: ESTree.Node) {
+function testApi(source: SourceCode, node: ESTree.Node): boolean {
+  if (node.type === "MemberExpression") {
+    return testApi(source, node.object);
+  }
+
+  if (node.type !== "Identifier") {
+    return false;
+  }
+
+  const binding = imported(source, node);
+
+  if (binding) {
+    return testModules.has(binding.module);
+  }
+
+  const init = initializer(source, node);
+
+  if (
+    init?.type === "CallExpression" &&
+    init.callee.type === "MemberExpression" &&
+    !init.callee.computed &&
+    init.callee.property.type === "Identifier" &&
+    init.callee.property.name === "extend"
+  ) {
+    return testApi(source, init.callee.object);
+  }
+
+  return node.name === "test" || node.name === "it";
+}
+
+function propertyName(property: ESTree.ObjectProperty) {
+  if (!property.computed && property.key.type === "Identifier") {
+    return property.key.name;
+  }
+
+  return property.key.type === "Literal" ? String(property.key.value) : null;
+}
+
+function sharedFixture(options: ESTree.Node | null | undefined) {
+  if (!options) {
+    return false;
+  }
+
+  if (options.type !== "ObjectExpression") {
+    return true;
+  }
+
+  return options.properties.some((property) => {
+    if (property.type === "SpreadElement") {
+      return true;
+    }
+
+    const name = propertyName(property);
+
+    return (
+      name === null ||
+      (name === "scope" &&
+        !(property.value.type === "Literal" && property.value.value === "test"))
+    );
+  });
+}
+
+function fixtureScope(source: SourceCode, node: FunctionNode) {
+  const tuple =
+    node.parent.type === "ArrayExpression" && node.parent.elements[0] === node
+      ? node.parent
+      : null;
+
+  const value = tuple ?? node;
+  const property = value.parent;
+
+  if (property.type !== "Property" || property.value !== value) {
+    return null;
+  }
+
+  const object = property.parent;
+  const call = object.parent;
+
+  if (
+    call?.type !== "CallExpression" ||
+    !call.arguments.some((argument) => argument === object) ||
+    call.callee.type !== "MemberExpression" ||
+    call.callee.computed ||
+    call.callee.property.type !== "Identifier" ||
+    call.callee.property.name !== "extend" ||
+    !testApi(source, call.callee.object)
+  ) {
+    return null;
+  }
+
+  return sharedFixture(tuple?.elements[1]) ? "shared" : "test";
+}
+
+function inTest(source: SourceCode, node: ESTree.Node) {
   for (
     let current: ESTree.Node | null = node.parent;
     current;
@@ -59,6 +156,12 @@ function inTest(node: ESTree.Node) {
       current.type !== "FunctionExpression"
     ) {
       continue;
+    }
+
+    const fixture = fixtureScope(source, current);
+
+    if (fixture !== null) {
+      return fixture === "test" ? "fixture" : null;
     }
 
     const call = current.parent;
@@ -76,15 +179,15 @@ function inTest(node: ESTree.Node) {
         : undefined;
 
     if (hooks.has(name ?? "") || hooks.has(member ?? "")) {
-      return false;
+      return null;
     }
 
     if (name === "test" || name === "it") {
-      return true;
+      return "test";
     }
   }
 
-  return false;
+  return null;
 }
 
 function imported(source: SourceCode, node: ESTree.Node) {
@@ -337,6 +440,8 @@ export const noColdStartInTest = defineRule({
     },
     messages: {
       cold: "Starting a process or runtime inside a test body makes the 5 s test budget measure a cold start instead of the assertion, and fails under CI load. Start it once in beforeAll (or a shared fixture) and keep only the assertion in the test.",
+      coldFixture:
+        'Starting a process or runtime in a test-scoped fixture spends the 5 s budget of every test that uses it on a cold start, because fixture setup counts against the test timeout. Declare the fixture with { scope: "worker" } (or "file" in Vitest) so it starts once outside the test timeout.',
       stale:
         "This file now has {{count}} cold starts; lower its no-cold-start-in-test allowlist entry for {{path}} to {{count}}, or remove the entry at 0.",
     },
@@ -344,10 +449,24 @@ export const noColdStartInTest = defineRule({
   create(context) {
     const [options] = coldStartOptions.parse(context.options);
     const harness = options?.harnessModules ?? [];
+    const source = context.sourceCode;
     const violations: ESTree.Node[] = [];
+    const fixtures = new WeakSet<ESTree.Node>();
     const helpers = new Map<string, { cold: boolean; calls: Set<string> }>();
     const stack: (string | undefined)[] = [];
     const candidates: { node: ESTree.Node; name: string }[] = [];
+
+    function violate(node: ESTree.Node, owner: Owner | null) {
+      if (owner === null) {
+        return;
+      }
+
+      violations.push(node);
+
+      if (owner === "fixture") {
+        fixtures.add(node);
+      }
+    }
 
     function enclosingHelper() {
       return stack.findLast((name) => name !== undefined);
@@ -373,10 +492,8 @@ export const noColdStartInTest = defineRule({
     ) {
       const helper = enclosingHelper();
 
-      if (coldStart(context.sourceCode, callee, harness)) {
-        if (inTest(node)) {
-          violations.push(node);
-        }
+      if (coldStart(source, callee, harness)) {
+        violate(node, inTest(source, node));
 
         if (helper !== undefined) {
           const entry = helpers.get(helper);
@@ -397,7 +514,7 @@ export const noColdStartInTest = defineRule({
         helpers.get(helper)?.calls.add(callee.name);
       }
 
-      if (inTest(node)) {
+      if (inTest(source, node) !== null) {
         candidates.push({ node, name: callee.name });
       }
     }
@@ -416,8 +533,8 @@ export const noColdStartInTest = defineRule({
         inspect(node, node.callee);
       },
       TaggedTemplateExpression(node) {
-        if (inTest(node) && coldStart(context.sourceCode, node.tag, harness)) {
-          violations.push(node);
+        if (coldStart(source, node.tag, harness)) {
+          violate(node, inTest(source, node));
         }
       },
       "Program:exit"(program) {
@@ -440,7 +557,7 @@ export const noColdStartInTest = defineRule({
 
         for (const { node, name } of candidates) {
           if (helpers.get(name)?.cold) {
-            violations.push(node);
+            violate(node, inTest(source, node));
           }
         }
 
@@ -449,6 +566,8 @@ export const noColdStartInTest = defineRule({
           program,
           violations.toSorted((a, b) => a.range[0] - b.range[0]),
           "cold",
+          undefined,
+          (node) => (fixtures.has(node) ? "coldFixture" : "cold"),
         );
       },
     };
