@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -16,7 +17,7 @@ const root = fileURLToPath(new URL("../../../../", import.meta.url));
 let directory: string;
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "colocated-tests-lsp-"));
+  directory = realpathSync(mkdtempSync(join(tmpdir(), "colocated-tests-lsp-")));
   write(
     "package.json",
     JSON.stringify({ name: "lsp-fixture", type: "module" }),
