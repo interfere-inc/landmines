@@ -83,6 +83,7 @@ Requires Oxlint 1.81 or later and Node 22.18 or later.
 | `no-fixed-sleep`             | Awaiting a fixed real-time delay in a test or hook, directly or through a helper declared in the file or imported from a relative path, and Playwright's timed waits (`waitForTimeout`, `networkidle`) anywhere. Await the operation, a signal it emits or a web-first assertion.      |
 | `no-unsignaled-poll`         | `expect.poll`, `vi.waitFor`, `vi.waitUntil` and Testing Library's imported `waitFor` on request recorders and spy state, and loops in test files that await until a clock deadline (`while (Date.now() < deadline)`), which race a deadline instead of awaiting an event.              |
 | `no-shared-signal`           | An `AbortSignal.timeout` stored at module or `describe` scope of a test file, which starts counting at import so fixtures spend its budget, and one `AbortController` shared by a file's tests.                                                                                        |
+| `no-unsettled-promise-all`   | Awaiting `Promise.all` over two or more I/O calls, which rejects on the first failure while sibling requests keep running, in tests into the next test. Settle them with `Promise.allSettled` in a `catch` or `finally`, or cancel them with one shared `AbortSignal`.                 |
 | `no-flake-masking`           | Test retries and raised timeouts, per test, in Vitest and Playwright config, through `jest.retryTimes`, and through Playwright's `describe.configure`, `setTimeout` and `slow`. A test that passes on rerun is a flake to fix.                                                         |
 | `no-parameter-branch`        | Branching on a `test.each` or `test.for` case parameter to choose an expected value inside the test body. Put the expected value in the case table. Branching that only picks the `expect(…)` subject, and `test.for`'s fixture context, are allowed.                                  |
 | `no-imported-mutation`       | Assigning to, defining or deleting properties of an imported module's object (`env.X = …`, `Object.assign(env, …)`, `Reflect.deleteProperty(env, …)`) in test, fixture and test-utils files. Pass values through options, bindings or a scoped override such as `withEnv`.             |
@@ -219,6 +220,17 @@ or `new OpenAPIHono()`. Pass `appFactories` to name your own app factories:
 }
 ```
 
+`no-unsettled-promise-all` counts an element as I/O when it calls `fetch`, a
+function or method named `fetch…` (`fetchJson`), or a client or database
+method (`get`, `post`, `put`, `patch`, `delete`, `head`, `request`, `query`,
+`execute`), directly or through `.then`, `.catch` and `.finally`. The array and
+its elements may be stored in `const`s first. A `try` around the call settles
+it when its `catch` or `finally` awaits `Promise.allSettled` over the same
+array or the same `const`s (or a chained `.finally` or `.catch` settles them),
+and every call passing the same `signal` (directly or through a `const` options
+object) counts as cancellable. Arrays built with `.map`, `Promise.all` that is
+returned without `await`, and calls through other names are not checked.
+
 ### Pedantic
 
 | Rule                      | What it stops                                                                                                                                                                                                                       |
@@ -313,7 +325,7 @@ harnesses:
 ### Allowlists
 
 `no-fixed-sleep`, `strict-msw`, `no-flake-masking`, `no-unsignaled-poll`,
-`no-shared-signal`,
+`no-shared-signal`, `no-unsettled-promise-all`,
 `no-conditional-expect`, `no-parameter-branch`, `no-imported-mutation`,
 `no-cold-start-in-test`, `no-cold-import-in-test`,
 `no-styling-class-assertion`, `no-test-doubles`, `no-inline-hex-encoding` and
