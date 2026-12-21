@@ -178,6 +178,15 @@ Wrangler) and is reached over `fetch`, so those cold imports go unreported.
 `DurableObjectNamespace`) and a class that `implements` one of them. Use `env`
 from `cloudflare:workers` and the helpers in `cloudflare:test` instead.
 
+`no-cold-import-in-test` finds tests, suites and hooks by import binding
+(`it as check`, `vitest.test`), so a module that defines its own `it` is not a
+test file. Helpers are told apart by declaration, not name, and a helper passed
+by reference (`beforeAll(load)`, `it("case", body)`) runs as the callback. A
+`beforeAll` warms its own suite and the tests after that suite, not earlier
+ones. `vi.mock(import("./x"))` and type-only imports do not load a module, and
+`./foo.ts` and `./foo.js` are different modules; a specifier without an
+extension matches either.
+
 `no-test-doubles` recognises bindings passed to Hono apps built with `new Hono()`
 or `new OpenAPIHono()`. Pass `appFactories` to name your own app factories:
 
