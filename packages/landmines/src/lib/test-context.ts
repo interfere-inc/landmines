@@ -37,11 +37,11 @@ export function isTestCallback(node: ESTree.Node) {
   return kind === "test" || kind === "it";
 }
 
-export function isTableCallback(node: ESTree.Node) {
+export function tableMethod(node: ESTree.Node) {
   const kind = callbackKind(node);
 
   if (kind !== "test" && kind !== "it" && kind !== "describe") {
-    return false;
+    return null;
   }
 
   let current = node.parent;
@@ -53,7 +53,7 @@ export function isTableCallback(node: ESTree.Node) {
         current.property.type === "Identifier" &&
         (current.property.name === "each" || current.property.name === "for")
       ) {
-        return true;
+        return current.property.name;
       }
 
       current = current.object;
@@ -62,11 +62,11 @@ export function isTableCallback(node: ESTree.Node) {
     } else if (current.type === "TaggedTemplateExpression") {
       current = current.tag;
     } else {
-      return false;
+      return null;
     }
   }
 
-  return false;
+  return null;
 }
 
 export function isExpectRoot(node: ESTree.Node) {

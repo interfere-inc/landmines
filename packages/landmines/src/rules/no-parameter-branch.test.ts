@@ -18,18 +18,25 @@ function configuration(allow?: Record<string, number>) {
 }
 
 const invalid = [
+  "it.for([true])('x', ({flag}) => { expect(value).not.toBe(flag ? 1 : 0); });",
+  "it.for(rows)('x', (row, { task }) => expect(task).toBe(row.mode ? 1 : 2));",
+  "test.each([true])('x', flag => { expect.poll(() => value).toBe((() => { if (flag) return 1; return 2; })()); });",
+  "test.each([[true, 1]])('x', (flag, other) => { expect(value).toBe(other ? 1 : 2); });",
   "test.each([true])('x', flag => { expect(value).toBe(flag ? 1 : 2); });",
-  "it.for([true])('x', ({flag}) => { expect(flag ? 1 : 2).not.toBe(0); });",
   "test.each([[true]])('x', ([flag]) => { expect(value).resolves.toEqual(flag ? a : b); });",
   "describe.each([true])('group', flag => { test('x', () => { expect.element(el).not.toHaveTextContent(flag ? 'a' : 'b'); }); });",
-  "test.each([true])('x', flag => { expect.poll(() => { if (flag) return 1; return 2; }).toBe(1); });",
-  "test.each([true])('x', flag => { expect((() => { switch(flag) { case true: return 1; default: return 2; } })()).toBe(1); });",
   "test.concurrent.each([true])('x', function(flag = true) { expect(value).rejects.toEqual(flag ? a : b); });",
   // oxlint-disable-next-line eslint/no-template-curly-in-string -- Fixture exercises tagged-template test.each syntax.
   "test.each`flag\n${true}`('x', ({flag}) => { expect.soft(value).toBe(flag ? 1 : 2); });",
 ];
 
 const valid = [
+  "it.for([true])('x', ({flag}) => { expect(flag ? 1 : 2).not.toBe(0); });",
+  "test.each([true])('x', flag => { expect.poll(() => { if (flag) return 1; return 2; }).toBe(1); });",
+  "test.each([true])('x', flag => { expect((() => { switch(flag) { case true: return 1; default: return 2; } })()).toBe(1); });",
+  "test.each([true])('x', flag => { expect(flag ? formA : formB).toBeDefined(); });",
+  "it.for(rows)('x', (row, { task }) => expect(row).toBe(task.meta.mode ? 1 : 2));",
+  "test.for(rows)('x', (row, context) => { expect(row).toBe(context.task ? 1 : 2); });",
   "test.each([{expected: 1}])('x', ({expected}) => { expect(value).toBe(expected); });",
   "test.each([true])('x', flag => { const value = flag ? 1 : 2; expect(value).toBe(1); });",
   "test.each([true])('x', flag => { if (flag) setup(); expect(value).toBe(1); });",

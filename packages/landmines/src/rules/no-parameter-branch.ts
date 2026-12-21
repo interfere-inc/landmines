@@ -1,11 +1,12 @@
 import { defineRule } from "@oxlint/plugins";
-import type { ESTree, Scope, SourceCode } from "@oxlint/plugins";
+import type { Definition, ESTree, Scope, SourceCode } from "@oxlint/plugins";
 
 import { allowlistSchema, reportAllowed } from "../lib/allowlist.ts";
 import {
   isExpectChain,
-  isTableCallback,
+  isExpectRoot,
   isTestCallback,
+  tableMethod,
 } from "../lib/test-context.ts";
 
 function assertionArgument(node: ESTree.Node) {
@@ -17,7 +18,8 @@ function assertionArgument(node: ESTree.Node) {
     if (
       parent.type === "CallExpression" &&
       parent.arguments.some((argument) => argument === argumentNode) &&
-      isExpectChain(parent)
+      isExpectChain(parent) &&
+      !isExpectRoot(parent)
     ) {
       return true;
     }
@@ -28,6 +30,30 @@ function assertionArgument(node: ESTree.Node) {
   return false;
 }
 
+function caseParameter({ type, name, node }: Definition) {
+  if (type !== "Parameter") {
+    return false;
+  }
+
+  const method = tableMethod(node);
+
+  if (method !== "for") {
+    return method === "each";
+  }
+
+  const [data] =
+    node.type === "ArrowFunctionExpression" ||
+    node.type === "FunctionExpression"
+      ? node.params
+      : [];
+
+  return (
+    data !== undefined &&
+    name.range[0] >= data.range[0] &&
+    name.range[1] <= data.range[1]
+  );
+}
+
 function readsCaseParameter(source: SourceCode, condition: ESTree.Node) {
   for (
     let scope: Scope | null = source.getScope(condition);
@@ -36,9 +62,7 @@ function readsCaseParameter(source: SourceCode, condition: ESTree.Node) {
   ) {
     for (const variable of scope.variables) {
       if (
-        variable.defs.some(
-          ({ type, node }) => type === "Parameter" && isTableCallback(node),
-        ) &&
+        variable.defs.some(caseParameter) &&
         variable.references.some(
           (reference) =>
             reference.isRead() &&
