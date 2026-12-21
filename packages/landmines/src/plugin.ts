@@ -28,6 +28,7 @@ import { noStaleRenderAssertion } from "./rules/no-stale-render-assertion.ts";
 import { noStylingClassAssertion } from "./rules/no-styling-class-assertion.ts";
 import { noTestDoubles } from "./rules/no-test-doubles.ts";
 import { noUnsignaledPoll } from "./rules/no-unsignaled-poll.ts";
+import { noWorkflowCommandInTest } from "./rules/no-workflow-command-in-test.ts";
 import { packageExports } from "./rules/package-exports.ts";
 import { packageScriptsRule } from "./rules/package-scripts.ts";
 import { paddingBetweenStatements } from "./rules/padding-between-statements.ts";
@@ -66,6 +67,7 @@ const plugin = definePlugin({
     "no-styling-class-assertion": noStylingClassAssertion,
     "no-test-doubles": noTestDoubles,
     "no-unsignaled-poll": noUnsignaledPoll,
+    "no-workflow-command-in-test": noWorkflowCommandInTest,
     "package-exports": packageExports,
     "package-scripts": packageScriptsRule,
     "padding-between-statements": paddingBetweenStatements,

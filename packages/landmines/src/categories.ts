@@ -38,6 +38,7 @@ export const categories = {
   "no-styling-class-assertion": "suspicious",
   "no-test-doubles": "suspicious",
   "no-unsignaled-poll": "suspicious",
+  "no-workflow-command-in-test": "suspicious",
   "package-exports": "restriction",
   "package-scripts": "restriction",
   "padding-between-statements": "style",
