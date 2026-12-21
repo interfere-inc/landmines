@@ -1,6 +1,8 @@
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
+import { allowlistSchema, reportAllowed } from "../lib/allowlist.ts";
+
 function isHexByte(node: ESTree.CallExpression) {
   const [width, fill] = node.arguments;
   const { callee } = node;
@@ -83,7 +85,7 @@ function isByteMapper(node: ESTree.Node) {
 export const noInlineHexEncoding = defineRule({
   meta: {
     type: "problem",
-    schema: [],
+    schema: allowlistSchema,
     docs: {
       description:
         "Disallow per-byte toString(16).padStart(2, '0') hex encoding; use Uint8Array.prototype.toHex() or one shared helper.",
@@ -91,14 +93,21 @@ export const noInlineHexEncoding = defineRule({
     messages: {
       inlineHex:
         "Inline byte hex encoding: use Uint8Array.prototype.toHex() or one shared helper instead of a per-byte toString(16).padStart(2, '0') loop.",
+      stale:
+        "This file now has {{count}} inline hex encodings; lower its no-inline-hex-encoding allowlist entry for {{path}} in .oxlintrc.jsonc to {{count}}, or remove the entry at 0.",
     },
   },
   create(context) {
+    const violations: ESTree.Node[] = [];
+
     return {
       CallExpression(node) {
         if (isHexByte(node) && isByteMapper(node)) {
-          context.report({ node, messageId: "inlineHex" });
+          violations.push(node);
         }
+      },
+      "Program:exit"(program) {
+        reportAllowed(context, program, violations, "inlineHex");
       },
     };
   },

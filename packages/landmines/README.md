@@ -236,9 +236,9 @@ harnesses:
 `no-shared-signal`,
 `no-conditional-expect`, `no-parameter-branch`, `no-imported-mutation`,
 `no-cold-start-in-test`, `no-cold-import-in-test`,
-`no-styling-class-assertion`, `no-test-doubles` and `declared-test-inputs`
-accept a per-file allowlist with an exact count, so you can adopt them in an
-existing codebase and ratchet down:
+`no-styling-class-assertion`, `no-test-doubles`, `no-inline-hex-encoding` and
+`declared-test-inputs` accept a per-file allowlist with an exact count, so
+you can adopt them in an existing codebase and ratchet down:
 
 ```json
 {
@@ -251,6 +251,18 @@ existing codebase and ratchet down:
 
 The rule reports when a file has fewer violations than its allowance, so the
 list only shrinks.
+
+Where `Uint8Array.prototype.toHex()` is not available yet, allow the one shared
+hex helper and keep reporting copies elsewhere:
+
+```json
+{
+  "landmines/no-inline-hex-encoding": [
+    "error",
+    { "allow": { "src/hex.ts": 1 } }
+  ]
+}
+```
 
 ## Pairs well with
 
