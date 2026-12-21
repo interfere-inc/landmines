@@ -46,6 +46,11 @@ const unsignaled = [
   "await vi.waitUntil(() => { return onComplete.mock.calls.length > 0; });",
   "await vi.waitUntil(() => !stopped && requests.length > 0);",
   "await vi.waitUntil(() => sent.length);",
+  "await expect.poll(async () => (await commands.readFixture()).requests).toHaveLength(1);",
+  "await expect.poll(async () => (await commands.readFixture()).requests.length).toBe(1);",
+  "await expect.poll(async () => { return (await readFixture()).requests.size; }).toBe(1);",
+  "await vi.waitFor(async () => expect((await commands.readFixture()).requests).toHaveLength(1));",
+  "await vi.waitUntil(async () => (await commands.readFixture()).requests.length > 0);",
 ];
 
 const signaled = [
@@ -74,6 +79,10 @@ const signaled = [
   "await vi.waitUntil(() => element.isVisible());",
   "await vi.waitUntil(() => status.current === 'ready');",
   "await vi.waitUntil(() => result.current.requests.length > 0);",
+  "await expect.poll(async () => (await page.locator('li').all()).length).toBe(3);",
+  "await expect.poll(async () => (await commands.readFixture()).current.requests.length).toBe(1);",
+  "await expect.poll(async () => (await commands.readFixture()).status).toBe('ready');",
+  "await expect.poll(async () => await commands.count()).toBe(1);",
 ];
 
 test.each(

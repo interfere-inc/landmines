@@ -137,7 +137,11 @@ const path: (node: ESTree.Node) => string[] | null = (node) => {
     return null;
   }
 
-  const object = path(node.object);
+  const object =
+    node.object.type === "AwaitExpression" &&
+    node.object.argument.type === "CallExpression"
+      ? ["await"]
+      : path(node.object);
 
   return object && [...object, propertyName(node) ?? "[]"];
 };
@@ -153,7 +157,8 @@ function readsRecorder(node: ESTree.Node) {
 
   return (
     names.includes("mock") ||
-    (names.length > 1 && (last === "length" || last === "size"))
+    (names.length > (names[0] === "await" ? 2 : 1) &&
+      (last === "length" || last === "size"))
   );
 }
 
