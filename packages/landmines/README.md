@@ -130,6 +130,13 @@ literal, that starts a process directly, through a function in the same module
 or through another relative import. Helpers imported from packages or path
 aliases are not followed.
 
+Helpers are told apart by declaration, not name; a helper passed as a test
+body (`it("case", body)`) is followed, and a start inside a local function
+counts only where that function is called. Tests and hooks are found by import
+binding, so `it as check` is checked and a module's own `it` is not. A
+container's `.start()` is reported when the container is built with `new` from
+`testcontainers` or `@testcontainers/*`, directly or through builder calls.
+
 `no-cold-start-in-test` recognises restarts of Wrangler's `createTestHarness`.
 Pass `harnessModules` to also cover modules that re-export it:
 

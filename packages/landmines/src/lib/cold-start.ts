@@ -51,6 +51,8 @@ const wranglerStarts = new Set(["unstable_dev", "unstable_startWorker"]);
 
 const moduleObjects = new Set(["*", "default"]);
 
+const testcontainers = /^(?:testcontainers|@testcontainers\/.+)$/u;
+
 export function startsDirectly(
   binding: ImportBinding,
   builders: readonly Builder[],
@@ -75,11 +77,8 @@ export function startsDirectly(
     return wranglerStarts.has(binding.name);
   }
 
-  return (
-    binding.name === "generateProject" ||
-    builders.some(
-      ({ from, name }) => from === binding.module && name === binding.name,
-    )
+  return builders.some(
+    ({ from, name }) => from === binding.module && name === binding.name,
   );
 }
 
@@ -123,6 +122,36 @@ export function isPromisify(binding: ImportBinding | null, member?: string) {
 }
 
 const coldExports = new WeakMap<LocalModule, Map<string, boolean>>();
+
+function containerStart(facts: LocalModule, receiver: Node) {
+  let current: Node | undefined = receiver;
+
+  for (let depth = 0; current !== undefined && depth < 20; depth += 1) {
+    if (current.type === "NewExpression") {
+      return (
+        current.callee.type === "Identifier" &&
+        testcontainers.test(
+          facts.imports.get(current.callee.name)?.module ?? "",
+        )
+      );
+    }
+
+    if (
+      current.type === "CallExpression" &&
+      current.callee.type === "MemberExpression"
+    ) {
+      current = current.callee.object;
+    } else if (current.type === "AwaitExpression") {
+      current = current.argument;
+    } else if (current.type === "Identifier") {
+      current = facts.initializers.get(current.name);
+    } else {
+      return false;
+    }
+  }
+
+  return false;
+}
 
 function coldCallee(
   facts: LocalModule,
@@ -168,21 +197,25 @@ function coldCallee(
   if (
     callee.type !== "MemberExpression" ||
     callee.computed ||
-    callee.object.type !== "Identifier" ||
     callee.property.type !== "Identifier"
   ) {
     return false;
   }
 
-  const receiver = callee.object.name;
   const { name } = callee.property;
+
+  if (name === "start" && containerStart(facts, callee.object)) {
+    return true;
+  }
+
+  if (callee.object.type !== "Identifier") {
+    return false;
+  }
+
+  const receiver = callee.object.name;
 
   if (receiver === "Bun") {
     return name === "spawn" || name === "spawnSync";
-  }
-
-  if (name === "start" && receiver.endsWith("Container")) {
-    return true;
   }
 
   const binding = facts.imports.get(receiver);
