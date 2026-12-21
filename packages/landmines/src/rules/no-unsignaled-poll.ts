@@ -12,6 +12,8 @@ const pollSources = new Set([
   "playwright/test",
 ]);
 
+const testingLibrary = "@testing-library/";
+
 const spyMatchers =
   /^(?:toHaveBeenCalled|toHaveBeenCalledOnce|toHaveBeenCalledTimes|toHaveBeenCalledWith|toHaveBeenCalledExactlyOnceWith|toHaveBeenLastCalledWith|toHaveBeenNthCalledWith|toHaveReturned|toHaveReturnedTimes|toHaveReturnedWith|toHaveLastReturnedWith|toHaveNthReturnedWith|toHaveResolved|toHaveResolvedTimes|toHaveResolvedWith|toHaveLastResolvedWith|toHaveNthResolvedWith)$/u;
 
@@ -58,6 +60,56 @@ function bindingName(source: SourceCode, node: ESTree.Node) {
   return node.name;
 }
 
+function importOf(source: SourceCode, node: ESTree.Node) {
+  if (node.type !== "Identifier") {
+    return null;
+  }
+
+  for (
+    let scope: Scope | null = source.getScope(node);
+    scope !== null;
+    scope = scope.upper
+  ) {
+    const definition = scope.set.get(node.name)?.defs[0];
+
+    if (definition) {
+      return definition.parent?.type === "ImportDeclaration"
+        ? { specifier: definition.node, module: definition.parent.source.value }
+        : null;
+    }
+  }
+
+  return null;
+}
+
+function isTestingLibraryWaitFor(source: SourceCode, node: ESTree.Node) {
+  if (node.type === "MemberExpression") {
+    const binding = importOf(source, node.object);
+
+    return (
+      binding?.specifier.type === "ImportNamespaceSpecifier" &&
+      binding.module.startsWith(testingLibrary) &&
+      propertyName(node) === "waitFor"
+    );
+  }
+
+  const binding = importOf(source, node);
+
+  if (
+    binding?.specifier.type !== "ImportSpecifier" ||
+    !binding.module.startsWith(testingLibrary)
+  ) {
+    return false;
+  }
+
+  const { imported } = binding.specifier;
+
+  return (
+    (imported.type === "Identifier" ? imported.name : imported.value) ===
+    "waitFor"
+  );
+}
+
 function isCall(
   source: SourceCode,
   node: ESTree.Node,
@@ -85,7 +137,11 @@ const path: (node: ESTree.Node) => string[] | null = (node) => {
     return null;
   }
 
-  const object = path(node.object);
+  const object =
+    node.object.type === "AwaitExpression" &&
+    node.object.argument.type === "CallExpression"
+      ? ["await"]
+      : path(node.object);
 
   return object && [...object, propertyName(node) ?? "[]"];
 };
@@ -101,7 +157,8 @@ function readsRecorder(node: ESTree.Node) {
 
   return (
     names.includes("mock") ||
-    (names.length > 1 && (last === "length" || last === "size"))
+    (names.length > (names[0] === "await" ? 2 : 1) &&
+      (last === "length" || last === "size"))
   );
 }
 
@@ -308,7 +365,7 @@ export const noUnsignaledPoll = defineRule({
     schema: allowlistSchema,
     docs: {
       description:
-        "Disallow expect.poll, vi.waitFor and vi.waitUntil on request recorders and spy state, which race a deadline instead of awaiting a signal.",
+        "Disallow expect.poll, vi.waitFor, vi.waitUntil and Testing Library's waitFor on request recorders and spy state, which race a deadline instead of awaiting a signal.",
     },
     messages: {
       poll: "Await a signal instead of polling a request recorder or spy: resolve a Promise.withResolvers() deferred from the handler or callback that records it, then await its promise, or await the operation's own completion. A deadline-bound poll on a counter fails under CPU load, and a longer timeout only hides that.",
@@ -342,7 +399,8 @@ export const noUnsignaledPoll = defineRule({
         if (
           !poll &&
           !waitUntil &&
-          !isCall(source, node.callee, "vi", "waitFor")
+          !isCall(source, node.callee, "vi", "waitFor") &&
+          !isTestingLibraryWaitFor(source, node.callee)
         ) {
           return;
         }

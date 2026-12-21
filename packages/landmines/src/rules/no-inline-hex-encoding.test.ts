@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, test } from "vitest";
 
-import { lintBatch, ruleConfiguration } from "./rule.test-utils";
+import { lint, lintBatch, ruleConfiguration } from "./rule.test-utils";
 
 const directory = mkdtempSync(join(tmpdir(), "no-inline-hex-encoding-"));
 
@@ -50,5 +50,35 @@ test.each(lintBatch(allowed, false, "style", configuration))(
   "accepts numeric formatting and the shared helper: %s",
   (_, result) => {
     expect(result.status).toBe(0);
+  },
+);
+
+const helper =
+  'export const toHex = (bytes: Uint8Array) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");';
+
+function allowing(allow: Record<string, number>) {
+  return ruleConfiguration(directory, "style/no-inline-hex-encoding", {
+    allow,
+  });
+}
+
+test.each([
+  [helper, { "0/hex.ts": 1 }, 0, ""],
+  [
+    `${helper}\n${helper.replace("toHex", "toHexAgain")}`,
+    { "0/hex.ts": 1 },
+    1,
+    "toHex()",
+  ],
+  [helper, { "0/hex.ts": 2 }, 1, "This file now has 1 inline hex encodings"],
+  [helper, { "other/hex.ts": 1 }, 1, "toHex()"],
+  [helper, { "ex.ts": 1 }, 1, "toHex()"],
+])(
+  "enforces the exact allowlisted count: %s with %o",
+  (code, allow, status, output) => {
+    const result = lint(code, false, "style", allowing(allow), "hex.ts");
+
+    expect(result.status).toBe(status);
+    expect(result.output).toContain(output);
   },
 );
