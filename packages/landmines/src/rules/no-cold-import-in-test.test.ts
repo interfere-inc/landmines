@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Linter } from "eslint";
@@ -9,7 +9,35 @@ import { lintBatch, ruleConfiguration } from "./rule.test-utils";
 
 const directory = mkdtempSync(join(tmpdir(), "no-cold-import-in-test-"));
 
-afterAll(() => rmSync(directory, { recursive: true, force: true }));
+const modules = realpathSync(
+  mkdtempSync(join(tmpdir(), "no-cold-import-in-test-modules-")),
+);
+
+afterAll(() => {
+  rmSync(directory, { recursive: true, force: true });
+  rmSync(modules, { recursive: true, force: true });
+});
+
+for (const [name, code] of Object.entries({
+  "report.ts": "export function build() {\n  return { rows: [] };\n}\n",
+  "chart.ts": "export const chart = 1;\n",
+  "worker.ts":
+    'export default {\n  async fetch(request: Request) {\n    const { pathname } = new URL(request.url);\n\n    if (pathname === "/report") {\n      const { build } = await import("./report");\n\n      return Response.json(build());\n    }\n\n    return new Response("ok");\n  },\n  ping() {\n    return "pong";\n  },\n} satisfies ExportedHandler;\n',
+  "lazy.ts":
+    'async function inner() {\n  return import("./chart.ts");\n}\n\nexport async function load() {\n  return import("./report");\n}\n\nexport const draw = () => inner();\n\nexport const handlers = {\n  report: async () => import(`./report`),\n};\n\nexport function missing() {\n  return import("./missing");\n}\n',
+  "eager.ts":
+    'import { build } from "./report";\n\nexport default {\n  async fetch() {\n    const { build: lazy } = await import("./report");\n\n    return lazy === build;\n  },\n};\n',
+})) {
+  writeFileSync(join(modules, name), code);
+}
+
+const moduleLinter = new Linter({ cwd: modules });
+
+function moduleMessages(code: string) {
+  return moduleLinter
+    .verify(code, config, { filename: join(modules, "worker.test.js") })
+    .map(({ messageId }) => messageId);
+}
 
 const linter = new Linter();
 
@@ -100,6 +128,37 @@ test.each([
   ],
 ])("reports a test API or test support hook in %s: %s", (filename, code) => {
   expect(messages(code, filename)).toStrictEqual(["coldHook"]);
+});
+
+const request = 'new Request("https://example.test/report")';
+
+test.each([
+  `import worker from "./worker"; test("x", async () => { await worker.fetch(${request}); });`,
+  'import { load } from "./lazy"; test("x", async () => { await load(); });',
+  'import * as lazy from "./lazy.ts"; test("x", async () => { await lazy.load(); });',
+  'import { draw } from "./lazy"; test("x", async () => { await draw(); });',
+  'import { handlers } from "./lazy"; test("x", async () => { await handlers.report(); });',
+  'import { load } from "./lazy"; async function run() { return load(); } test("x", async () => { await run(); });',
+  'import { load } from "./lazy"; import "./chart"; test("x", async () => { await load(); });',
+  `import worker from "./worker"; beforeEach(async () => { await worker.fetch(${request}); }); test("x", async () => { await worker.fetch(${request}); });`,
+])("reports a test call into a local module's cold import: %s", (code) => {
+  expect(moduleMessages(code)).toStrictEqual(["coldCall"]);
+});
+
+test.each([
+  `import "./report"; import worker from "./worker"; test("x", async () => { await worker.fetch(${request}); });`,
+  'import { build } from "./report.ts"; import { load } from "./lazy"; test("x", async () => { await load(); });',
+  `await import("./report"); import worker from "./worker"; test("x", async () => { await worker.fetch(${request}); });`,
+  `import worker from "./worker"; beforeAll(async () => { await worker.fetch(${request}); }); test("x", async () => { await worker.fetch(${request}); });`,
+  'import { load } from "./lazy"; describe("d", () => { load(); test("x", async () => { await load(); }); });',
+  `import worker from "./eager"; test("x", async () => { await worker.fetch(${request}); });`,
+  'import worker from "./worker"; test("x", () => { worker.ping(); });',
+  'import { missing } from "./lazy"; test("x", async () => { await missing(); });',
+  `import worker from "@acme/worker"; test("x", async () => { await worker.fetch(${request}); });`,
+  `import worker from "./worker"; await worker.fetch(${request});`,
+  `import worker from "./worker"; afterEach(async () => { await worker.fetch(${request}); });`,
+])("allows warmed, eager and unresolved local module calls: %s", (code) => {
+  expect(moduleMessages(code)).toStrictEqual([]);
 });
 
 test("enforces the exact allowlisted count", () => {

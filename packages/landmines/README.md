@@ -87,8 +87,8 @@ Requires Oxlint 1.81 or later and Node 22.18 or later.
 | `no-parameter-branch`        | Branching on a `test.each` parameter inside the test body. Put the expected value in the case table.                                                                                                                                                                              |
 | `no-imported-mutation`       | Assigning to, defining or deleting properties of an imported module's object (`env.X = …`, `Object.assign(env, …)`, `Reflect.deleteProperty(env, …)`) in test, fixture and test-utils files. Pass values through options, bindings or a scoped override such as `withEnv`.        |
 | `no-elapsed-time-bound`      | Upper bounds on elapsed wall-clock time (`expect(Date.now() - start).toBeLessThan(…)`), which fail on a loaded runner. Assert deadline ordering instead.                                                                                                                          |
-| `no-cold-start-in-test`      | Spawning a process, browser, Miniflare or Wrangler runtime inside a test body, so the test timeout measures a cold start. Start it in `beforeAll`.                                                                                                                                |
-| `no-cold-import-in-test`     | A dynamic `import()` only a test reaches, so the test timeout measures a cold module load. Import it once at module scope or in `beforeAll`.                                                                                                                                      |
+| `no-cold-start-in-test`      | Spawning a process, browser, Miniflare or Wrangler runtime, or running a toolchain build, inside a test body or a test-scoped `test.extend` fixture, so the test timeout measures a cold start. Start it in `beforeAll` or a `{ scope: "worker" }` fixture.                       |
+| `no-cold-import-in-test`     | A dynamic `import()` only a test reaches, directly or through a function imported from a relative module, so the test timeout measures a cold module load. Import it once at module scope or in `beforeAll`.                                                                      |
 | `no-styling-class-assertion` | Asserting Tailwind colour or visibility classes in `*.browser.test.tsx`. Assert the accessible state they encode.                                                                                                                                                                 |
 | `no-clipboard-read-text`     | `navigator.clipboard.readText()` in `*.browser.test.*` files, which share one clipboard across parallel files.                                                                                                                                                                    |
 
@@ -123,6 +123,13 @@ packages are not followed. Tests and hooks are found through import aliases
 (`test as check`), variables, destructuring, namespace members
 (`vitest["test"]`) and `.each` tables, as well as by name.
 
+`no-cold-start-in-test` follows helpers declared in the test file and helpers
+imported from a relative path such as `./helper`. It parses that module and
+reports a call to an exported function, or to a method of an exported object
+literal, that starts a process directly, through a function in the same module
+or through another relative import. Helpers imported from packages or path
+aliases are not followed.
+
 `no-cold-start-in-test` recognises restarts of Wrangler's `createTestHarness`.
 Pass `harnessModules` to also cover modules that re-export it:
 
@@ -134,6 +141,35 @@ Pass `harnessModules` to also cover modules that re-export it:
   ]
 }
 ```
+
+It also reports in-process toolchain builds, matched by import binding:
+`build` from `vite`, `esbuild`, `rolldown` and `tsdown`, esbuild's `buildSync`,
+and `webpack`. Pass `builders` to replace that list, naming the module and the
+export (`default` for a default export):
+
+```json
+{
+  "landmines/no-cold-start-in-test": [
+    "error",
+    {
+      "builders": [
+        { "from": "vite", "name": "build" },
+        { "from": "@acme/bundler", "name": "bundle" }
+      ]
+    }
+  ]
+}
+```
+
+`no-cold-import-in-test` also follows a test's call to a function, or to a
+method of an object literal such as a Worker's `export default { fetch }`,
+exported by a module imported from a relative path. It reports the call when
+that function, or a function it calls in the same module, runs an `import()`
+of a module that the helper module does not import statically and the test
+file does not load at module scope, in `describe` or in `beforeAll`. It does
+not follow package or alias imports, deeper imports, calls through `this` or
+other objects, or a Worker that runs in a separate runtime (Miniflare,
+Wrangler) and is reached over `fetch`, so those cold imports go unreported.
 
 `no-test-doubles` recognises bindings passed to Hono apps built with `new Hono()`
 or `new OpenAPIHono()`. Pass `appFactories` to name your own app factories:

@@ -1,9 +1,20 @@
+import { isAbsolute } from "node:path";
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
+import { traverse } from "@babel/types";
+import type { Node } from "@babel/types";
 import { z } from "zod";
 
 import { allowlistSchema, reportAllowed } from "../lib/allowlist.ts";
+import { imported } from "../lib/import-binding.ts";
+import {
+  exportedFunction,
+  localFunction,
+  localModule,
+} from "../lib/local-module.ts";
+import type { LocalFunction, LocalModule } from "../lib/local-module.ts";
 import { isTestSupportFile } from "../lib/test-file.ts";
+import { resolveSource } from "../lib/test-owner.ts";
 
 type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
 
@@ -13,6 +24,13 @@ interface Load {
   node: ESTree.ImportExpression;
   key: string;
 }
+
+interface Reach {
+  node: ESTree.CallExpression;
+  targets: string[];
+}
+
+const lazyCache = new WeakMap<LocalModule, Map<string, string[]>>();
 
 const warmers = new Set(["describe", "suite"]);
 
@@ -116,6 +134,84 @@ function importedKey(node: ESTree.ImportExpression) {
   return specifier.success ? moduleKey(specifier.data) : undefined;
 }
 
+function babelSpecifier(node: Node) {
+  if (node.type === "StringLiteral") {
+    return node.value;
+  }
+
+  return node.type === "TemplateLiteral" && node.expressions.length === 0
+    ? node.quasis[0]?.value.cooked
+    : undefined;
+}
+
+function lazyTargets(facts: LocalModule, start: LocalFunction) {
+  const loaded = new Set(
+    facts.staticImports.map((specifier) =>
+      resolveSource(facts.path, specifier),
+    ),
+  );
+
+  const targets = new Set<string>();
+  const seen = new Set<Node>();
+  const queue = [start];
+
+  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+    if (seen.has(next)) {
+      continue;
+    }
+
+    seen.add(next);
+
+    traverse(next.body, (node) => {
+      if (node.type === "ImportExpression") {
+        const specifier = babelSpecifier(node.source);
+        const target =
+          specifier === undefined || specifier === null
+            ? undefined
+            : resolveSource(facts.path, specifier);
+
+        if (target !== undefined && !loaded.has(target)) {
+          targets.add(target);
+        }
+      } else if (
+        node.type === "CallExpression" &&
+        node.callee.type === "Identifier"
+      ) {
+        const local = localFunction(facts, node.callee);
+
+        if (local) {
+          queue.push(local);
+        }
+      }
+    });
+  }
+
+  return [...targets];
+}
+
+function lazyImports(
+  facts: LocalModule,
+  name: string,
+  member: string | undefined,
+) {
+  const key = `${name}\0${member ?? ""}`;
+  const cached = lazyCache.get(facts)?.get(key);
+
+  if (cached) {
+    return cached;
+  }
+
+  const start = exportedFunction(facts, name, member);
+  const targets = start ? lazyTargets(facts, start) : [];
+
+  lazyCache.set(
+    facts,
+    new Map([...(lazyCache.get(facts) ?? []), [key, targets]]),
+  );
+
+  return targets;
+}
+
 function reachable(roots: Set<string>, calls: Map<string, Set<string>>) {
   const seen = new Set<string>();
   const queue = [...roots];
@@ -140,6 +236,8 @@ export const noColdImportInTest = defineRule({
         "Keep the first, cold dynamic import of a module outside test assertion budgets.",
     },
     messages: {
+      coldCall:
+        "This call reaches a dynamic import() in an imported module that nothing at module scope, in describe or in beforeAll of this file loads first, so the 5 s test budget measures a cold module load and fails under CI load. Import the same module once at module scope or in beforeAll.",
       cold: "Only a test reaches this dynamic import, so the 5 s test budget measures a cold module load instead of the assertion and fails under CI load. Import the same specifier once at module scope or in describe; vi.resetModules() re-imports in tests then only re-evaluate it.",
       coldHook:
         "This dynamic import runs inside a hook, so a cold module load competes with the hook's own timeout instead of the assertion it sets up for. Import the same specifier once at module scope or in describe; vi.resetModules() re-imports in tests then only re-evaluate it.",
@@ -157,6 +255,43 @@ export const noColdImportInTest = defineRule({
     const calls = new Map<string, Set<string>>();
     const fromTests = new Set<string>();
     const fromWarm = new Set<string>();
+    const filename = context.physicalFilename;
+    const warmTargets = new Set<string>();
+    const reachesInTests: Reach[] = [];
+    const reachesInHelpers = new Map<string, Reach[]>();
+    const pending: {
+      node: ESTree.CallExpression;
+      owner: Exclude<Owner, "hook">;
+    }[] = [];
+    let tested = false;
+
+    function lazyCall(node: ESTree.CallExpression) {
+      const { callee } = node;
+
+      const identifier =
+        callee.type === "MemberExpression" &&
+        !callee.computed &&
+        callee.property.type === "Identifier"
+          ? callee.object
+          : callee;
+
+      const binding = imported(context.sourceCode, identifier);
+      const facts = binding && localModule(filename, binding.module);
+
+      if (!binding || !facts) {
+        return [];
+      }
+
+      const member = identifier === callee ? undefined : calleeMember(callee);
+
+      if (binding.name === "*") {
+        return member === undefined
+          ? []
+          : lazyImports(facts, member, undefined);
+      }
+
+      return lazyImports(facts, binding.name, member);
+    }
 
     function owner() {
       return (
@@ -165,7 +300,32 @@ export const noColdImportInTest = defineRule({
     }
 
     function enter(node: FunctionNode) {
-      stack.push(ownerOf(node, support));
+      const entry = ownerOf(node, support);
+
+      tested ||= entry === "test";
+
+      stack.push(entry);
+    }
+
+    function reach({ node, owner: current }: (typeof pending)[number]) {
+      const targets = lazyCall(node);
+
+      if (targets.length === 0) {
+        return;
+      }
+
+      if (current === "warm" || current === "warmHook") {
+        for (const target of targets) {
+          warmTargets.add(target);
+        }
+      } else if (current === "test") {
+        reachesInTests.push({ node, targets });
+      } else {
+        reachesInHelpers.set(current.helper, [
+          ...(reachesInHelpers.get(current.helper) ?? []),
+          { node, targets },
+        ]);
+      }
     }
 
     function exit() {
@@ -217,7 +377,13 @@ export const noColdImportInTest = defineRule({
       CallExpression(node) {
         const current = owner();
 
-        if (node.callee.type !== "Identifier" || current === "hook") {
+        if (current === "hook") {
+          return;
+        }
+
+        pending.push({ node, owner: current });
+
+        if (node.callee.type !== "Identifier") {
           return;
         }
 
@@ -235,9 +401,19 @@ export const noColdImportInTest = defineRule({
         }
       },
       "Program:exit"(program) {
+        for (const call of tested ? pending : []) {
+          reach(call);
+        }
+
         for (const helper of reachable(fromWarm, calls)) {
           for (const { key } of inHelpers.get(helper) ?? []) {
             warm.add(key);
+          }
+
+          for (const { targets } of reachesInHelpers.get(helper) ?? []) {
+            for (const target of targets) {
+              warmTargets.add(target);
+            }
           }
         }
 
@@ -258,6 +434,28 @@ export const noColdImportInTest = defineRule({
         ];
 
         const hookNodes = new Set<ESTree.Node>(hookReports);
+        const reaches = [
+          ...reachesInTests,
+          ...[...reachable(fromTests, calls)].flatMap(
+            (helper) => reachesInHelpers.get(helper) ?? [],
+          ),
+        ];
+
+        if (reaches.length > 0 && isAbsolute(filename)) {
+          for (const key of warm) {
+            const target = resolveSource(filename, key);
+
+            if (target !== undefined) {
+              warmTargets.add(target);
+            }
+          }
+        }
+
+        const coldCalls = new Set<ESTree.Node>(
+          reaches.flatMap(({ node, targets }) =>
+            targets.some((target) => !warmTargets.has(target)) ? [node] : [],
+          ),
+        );
 
         reportAllowed(
           context,
@@ -265,10 +463,17 @@ export const noColdImportInTest = defineRule({
           [
             ...hookReports,
             ...loads.flatMap(({ key, node }) => (warm.has(key) ? [] : [node])),
-          ],
+            ...coldCalls,
+          ].toSorted((a, b) => a.range[0] - b.range[0]),
           "cold",
           undefined,
-          (node) => (hookNodes.has(node) ? "coldHook" : "cold"),
+          (node) => {
+            if (hookNodes.has(node)) {
+              return "coldHook";
+            }
+
+            return coldCalls.has(node) ? "coldCall" : "cold";
+          },
         );
       },
     };

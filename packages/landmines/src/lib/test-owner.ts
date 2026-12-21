@@ -107,6 +107,16 @@ function requireBindings(file: Node) {
   return scopes;
 }
 
+export function resolveSource(importer: string, specifier: string) {
+  const target = resolvers.import.resolveFileSync(importer, specifier).path;
+
+  return target !== undefined &&
+    /\.[cm]?[jt]sx?$/u.test(target) &&
+    !/\.d\.[cm]?ts$/u.test(target)
+    ? target
+    : undefined;
+}
+
 export function packageDirectory(directory: string) {
   let current = directory;
 
