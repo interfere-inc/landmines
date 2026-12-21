@@ -284,3 +284,45 @@ test("leaves clock loops in production code alone", () => {
     ).status,
   ).toBe(0);
 });
+
+test.each(
+  lintBatch(
+    [
+      'import { waitFor } from "@testing-library/react"; import { expect, vi } from "vitest"; const spy = vi.fn(); await waitFor(() => expect(spy).toHaveBeenCalledTimes(1));',
+      'import { waitFor } from "@testing-library/react"; await waitFor(() => { expect(spy).toHaveBeenCalledTimes(1); });',
+      'import { waitFor } from "@testing-library/dom"; await waitFor(() => expect(requests).toHaveLength(1));',
+      'import { waitFor as settle } from "@testing-library/vue"; await settle(() => expect(onSave).toHaveBeenCalled());',
+      'import { waitFor } from "@testing-library/svelte"; await waitFor(() => expect(fetcher.mock.calls.length).toBe(1));',
+      'import * as rtl from "@testing-library/react"; await rtl.waitFor(() => expect(spy).toHaveBeenCalledOnce());',
+    ],
+    false,
+    "testing",
+    configuration(),
+    "fixture.test.ts",
+  ),
+)("rejects Testing Library's waitFor on recorder state: %s", (_, result) => {
+  expect(result.status).toBe(1);
+  expect(result.output).toContain("Await a signal instead of polling");
+});
+
+test.each(
+  lintBatch(
+    [
+      'import { waitFor } from "@testing-library/react"; await waitFor(() => expect(screen.getByText("Saved")).toBeVisible());',
+      'import { waitFor } from "@testing-library/react"; await waitFor(() => expect(result.current.items).toHaveLength(1));',
+      'import { waitFor } from "./helpers"; await waitFor(() => expect(spy).toHaveBeenCalled());',
+      "await waitFor(() => expect(spy).toHaveBeenCalled());",
+      'import { waitFor } from "@testing-library/react"; function check(waitFor) { return waitFor(() => expect(spy).toHaveBeenCalled()); }',
+      'import { render } from "@testing-library/react"; await render(() => expect(spy).toHaveBeenCalled());',
+    ],
+    false,
+    "testing",
+    configuration(),
+    "fixture.test.ts",
+  ),
+)(
+  "allows Testing Library's waitFor on observable state and other bindings: %s",
+  (_, result) => {
+    expect(result.status).toBe(0);
+  },
+);
