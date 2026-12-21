@@ -28,6 +28,8 @@ import {
 } from "./coverage.ts";
 import type { Read } from "./coverage.ts";
 import { optionsCwd, scanReads } from "./git-scans.ts";
+import { helperReads } from "./helper-reads.ts";
+import type { HelperReads } from "./helper-reads.ts";
 import { iterationBindings } from "./iteration.ts";
 import {
   enclosingHelper,
@@ -49,6 +51,18 @@ import {
   manifest,
   testTaskInputs,
 } from "./turbo-inputs.ts";
+
+function importedName(
+  specifier: ESTree.ImportSpecifier | ESTree.ImportDefaultSpecifier,
+) {
+  if (specifier.type === "ImportDefaultSpecifier") {
+    return "default";
+  }
+
+  return specifier.imported.type === "Identifier"
+    ? specifier.imported.name
+    : specifier.imported.value;
+}
 
 export const declaredTestInputs = defineRule({
   meta: {
@@ -98,6 +112,50 @@ export const declaredTestInputs = defineRule({
     const references: Reference[] = [];
     const calls: ESTree.CallExpression[] = [];
     const helperValues: { node: ESTree.Node; helper: FunctionNode }[] = [];
+    const importedReads = new Map<string, readonly string[]>();
+    const namespaceReads = new Map<string, HelperReads>();
+
+    function importBinding(node: ESTree.IdentifierReference) {
+      for (
+        let scope: ReturnType<typeof context.sourceCode.getScope> | null =
+          context.sourceCode.getScope(node);
+        scope;
+        scope = scope.upper
+      ) {
+        const variable = scope.set.get(node.name);
+
+        if (variable) {
+          return variable.defs[0]?.type === "ImportBinding";
+        }
+      }
+
+      return false;
+    }
+
+    function importedCallReads(call: ESTree.CallExpression) {
+      const { callee } = call;
+
+      if (callee.type === "Identifier") {
+        const paths = importedReads.get(callee.name);
+
+        return paths && importBinding(callee) ? paths : [];
+      }
+
+      if (
+        callee.type === "MemberExpression" &&
+        !callee.computed &&
+        callee.object.type === "Identifier" &&
+        callee.property.type === "Identifier"
+      ) {
+        const helper = namespaceReads.get(callee.object.name);
+
+        return helper && importBinding(callee.object)
+          ? (helper.exports.get(callee.property.name) ?? [])
+          : [];
+      }
+
+      return [];
+    }
 
     function value(node: ESTree.Node) {
       if (isProducer(node) || isWrite(node)) {
@@ -232,6 +290,41 @@ export const declaredTestInputs = defineRule({
     }
 
     return {
+      ImportDeclaration(node) {
+        if (node.importKind === "type") {
+          return;
+        }
+
+        const helper = helperReads(
+          filename,
+          node.source.value,
+          directory,
+          root,
+        );
+
+        if (!helper) {
+          return;
+        }
+
+        for (const path of helper.module) {
+          reads.push({ node, path, tree: false });
+        }
+
+        for (const specifier of node.specifiers) {
+          if (specifier.type === "ImportNamespaceSpecifier") {
+            namespaceReads.set(specifier.local.name, helper);
+          } else if (
+            specifier.type === "ImportDefaultSpecifier" ||
+            specifier.importKind !== "type"
+          ) {
+            const paths = helper.exports.get(importedName(specifier));
+
+            if (paths && paths.length > 0) {
+              importedReads.set(specifier.local.name, paths);
+            }
+          }
+        }
+      },
       Identifier(node) {
         const { parent } = node;
 
@@ -354,6 +447,12 @@ export const declaredTestInputs = defineRule({
           }
 
           return;
+        }
+
+        for (const call of calls) {
+          for (const path of importedCallReads(call)) {
+            reads.push({ node: call, path, tree: false });
+          }
         }
 
         const outside = [

@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +25,7 @@ function run(
   rule: string,
   files: Record<string, string>,
   options?: { allow?: Record<string, number>; max?: number },
+  ignorePatterns?: string[],
 ) {
   const directory = mkdtempSync(join(root, "case-"));
 
@@ -39,22 +46,35 @@ function run(
     writeFileSync(file, content);
   }
 
+  const config = ruleConfiguration(
+    directory,
+    `structure/${rule}`,
+    options && { ...options, ...(allow ? { allow } : {}) },
+  );
+
+  if (ignorePatterns) {
+    writeFileSync(
+      join(directory, ".oxlintrc.json"),
+      JSON.stringify({
+        ...JSON.parse(readFileSync(config, "utf8")),
+        ignorePatterns,
+      }),
+    );
+
+    rmSync(config);
+  }
+
   const result = spawnSync(
     binary,
     [
-      "--config",
-      ruleConfiguration(
-        directory,
-        `structure/${rule}`,
-        options && { ...options, ...(allow ? { allow } : {}) },
-      ),
+      ...(ignorePatterns ? [] : ["--config", config]),
       "--threads",
       "1",
       "--format",
       "json",
       directory,
     ],
-    { encoding: "utf8", timeout: 15_000 },
+    { cwd: directory, encoding: "utf8", timeout: 15_000 },
   );
 
   expect(result.stderr).toBe("");
@@ -116,6 +136,54 @@ test("max-files-per-directory ignores tests, generated files and declaration fil
   expect(
     run("max-files-per-directory", { ...modules(20), ...extras }),
   ).toStrictEqual([]);
+});
+
+function ignoredLocals(ignore: string) {
+  return {
+    ...modules(20, "counted/m"),
+    "counted/z-local.ts": "export const value = 1;\n",
+    "hidden/a-local.ts": "export const value = 1;\n",
+    ...modules(25, "hidden/m"),
+    ...(ignore === "" ? {} : { ".gitignore": ignore }),
+  };
+}
+
+test.each([
+  ["a .gitignore", ignoredLocals("*-local.ts\n"), undefined],
+  [
+    "an anchored .gitignore",
+    ignoredLocals("/counted/z-local.ts\n/hidden/a-local.ts\n"),
+    undefined,
+  ],
+  ["oxlint ignorePatterns", ignoredLocals(""), ["**/*-local.ts"]],
+])(
+  "max-files-per-directory counts only files %s leaves to oxlint",
+  (_name, files, ignorePatterns) => {
+    const diagnostics = run(
+      "max-files-per-directory",
+      files,
+      undefined,
+      ignorePatterns,
+    );
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.message).toContain("holds 25 source files");
+    expect(basename(diagnostics[0]?.filename ?? "")).toBe("m-0.ts");
+    expect(basename(dirname(diagnostics[0]?.filename ?? ""))).toBe("hidden");
+  },
+);
+
+test("max-files-per-directory counts files a negated ignore pattern keeps", () => {
+  const diagnostics = run("max-files-per-directory", {
+    ...modules(20),
+    "keep-local.ts": "export const value = 1;\n",
+    "skip-local.ts": "export const value = 1;\n",
+    ".gitignore": "*-local.ts\n!keep-local.ts\n",
+  });
+
+  expect(diagnostics).toHaveLength(1);
+  expect(diagnostics[0]?.message).toContain("holds 21 source files");
+  expect(basename(diagnostics[0]?.filename ?? "")).toBe("keep-local.ts");
 });
 
 test("max-files-per-directory honours an allowlist entry exactly and asks to lower it", () => {

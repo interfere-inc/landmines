@@ -185,13 +185,13 @@ or `new OpenAPIHono()`. Pass `appFactories` to name your own app factories:
 
 ### Pedantic
 
-| Rule                      | What it stops                                                                                                                                                  |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `max-file-lines`          | Source files over 500 lines (`max` to change), excluding tests and generated files.                                                                            |
-| `max-exports-per-module`  | Modules exporting more than 6 names (`max` to change). A Cloudflare Worker's wrangler `main` skips the classes and entrypoints its JSON or JSONC config binds. |
-| `max-files-per-directory` | More than 20 source files directly in one directory (`max` to change).                                                                                         |
-| `no-prefix-cluster`       | Sibling modules sharing a name prefix (`user-create.ts`, `user-delete.ts`, `user-list.ts`) instead of a folder.                                                |
-| `declared-test-inputs`    | A package test reading files outside its package without declaring them as Turbo `test` inputs, so cached runs and `--changed` skip it. For Turbo monorepos.   |
+| Rule                      | What it stops                                                                                                                                                                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `max-file-lines`          | Source files over 500 lines (`max` to change), excluding tests and generated files.                                                                                                                                                 |
+| `max-exports-per-module`  | Modules exporting more than 6 names (`max` to change). A Cloudflare Worker's wrangler `main` skips the classes and entrypoints its JSON or JSONC config binds.                                                                      |
+| `max-files-per-directory` | More than 20 source files directly in one directory (`max` to change). Files that `.gitignore` or `.oxlintrc.json` `ignorePatterns` exclude are not counted.                                                                        |
+| `no-prefix-cluster`       | Sibling modules sharing a name prefix (`user-create.ts`, `user-delete.ts`, `user-list.ts`) instead of a folder.                                                                                                                     |
+| `declared-test-inputs`    | A package test reading files outside its package without declaring them as Turbo `test` inputs, so cached runs and `--changed` skip it, including reads in a function the test imports from a relative module. For Turbo monorepos. |
 
 The rules that count files, lines or names accept an `allow` map from a path
 (relative to the working directory) to its current count. An entry fails when
@@ -208,18 +208,18 @@ the count grows past it and when it shrinks, so the list only goes down:
 
 ### Style
 
-| Rule                         | What it stops                                                                                                           |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `padding-between-statements` | Statements packed without blank lines, outside compact declaration, assertion, assignment and import groups. Autofixes. |
-| `no-inline-hex-encoding`     | Per-byte `toString(16).padStart(2, "0")` hex loops. Use `Uint8Array.prototype.toHex()` or one shared helper.            |
-| `no-explicit-return-types`   | Annotated return types on implementations. Let them be inferred; pin a contract with `satisfies` where it matters.      |
+| Rule                         | What it stops                                                                                                                                                                                                                             |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `padding-between-statements` | Statements packed without blank lines, outside compact declaration, assertion, assignment and import groups. Autofixes.                                                                                                                   |
+| `no-inline-hex-encoding`     | Per-byte `toString(16).padStart(2, "0")` hex loops. Use `Uint8Array.prototype.toHex()` or one shared helper.                                                                                                                              |
+| `no-explicit-return-types`   | Annotated return types on implementations. Let them be inferred; pin a contract with `satisfies` where it matters. Recursive and mutually recursive functions and `suspend`/`lazy` thunks, which TypeScript needs annotated, are allowed. |
 
 ### Restriction
 
 | Rule                             | What it stops                                                                                                                                                                                                                                                                               |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `no-comments`                    | Prose comments. Allowed: functional directives (`oxlint-disable`, `@ts-expect-error`, `/* @__PURE__ */`, licence headers…), single-line `// WARNING:` comments for dangerous recurring footguns (configurable with `allow`), and TSDoc on exported public API. Rationale belongs in the PR. |
-| `colocated-tests`                | Tests detached from the implementation they import. Tests live beside their subject or in its local `test/` directory.                                                                                                                                                                      |
+| `colocated-tests`                | Tests detached from the implementation they import. Unit tests live beside their subject; only end-to-end, integration and Worker runtime suites go in its local `test/` directory.                                                                                                         |
 | `test-file-names`                | `.spec.ts`, `.tests.ts`, `helpers.ts`, `mocks.ts` and friends. Use `.test.ts`, `.fixture.ts` and `.test-utils.ts`.                                                                                                                                                                          |
 | `test-dir-only-cross-functional` | Unit tests in `test/` directories. Those hold end-to-end, integration, runtime and black-box suites only.                                                                                                                                                                                   |
 | `package-exports`                | Unrestricted source exports such as `"./*": "./src/*.ts"`. Declare explicit entrypoints or named public namespaces in `package.json`.                                                                                                                                                       |

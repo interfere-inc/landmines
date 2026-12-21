@@ -1,7 +1,8 @@
 import { readdirSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { defineRule } from "@oxlint/plugins";
 
+import { lintIgnores } from "../lib/lint-ignores.ts";
 import {
   isCountedSource,
   isGeneratedPath,
@@ -48,13 +49,23 @@ export const maxFilesPerDirectory = defineRule({
           .map((entry) => entry.name)
           .toSorted();
 
-        if (siblings[0] !== basename(filename)) {
+        const policy = sizePolicy(context, 20, "directory");
+
+        if (policy.allowed === undefined && siblings.length <= policy.max) {
           return;
         }
 
-        const count = siblings.length;
+        const ignored = lintIgnores(directory);
 
-        const policy = sizePolicy(context, 20, "directory");
+        const linted = siblings.filter(
+          (name) => !ignored(join(directory, name)),
+        );
+
+        if (linted[0] !== basename(filename)) {
+          return;
+        }
+
+        const count = linted.length;
 
         const data = {
           directory: policy.path ?? directory,
