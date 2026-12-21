@@ -34,6 +34,7 @@
     "landmines/no-styling-class-assertion": "error",
     "landmines/no-test-doubles": "error",
     "landmines/no-unsignaled-poll": "error",
+    "landmines/no-workflow-command-in-test": "error",
     "landmines/package-exports": "error",
     "landmines/package-scripts": "warn",
     "landmines/padding-between-statements": "warn",
