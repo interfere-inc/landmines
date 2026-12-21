@@ -119,7 +119,9 @@ helper imported from another file is not followed.
 `async` and awaits one as a statement of its own body, including a
 `Promise.withResolvers()` promise resolved by `setTimeout`. Helpers imported
 from a relative path (`./helpers`) are read from that file; helpers from
-packages are not followed.
+packages are not followed. Tests and hooks are found through import aliases
+(`test as check`), variables, destructuring, namespace members
+(`vitest["test"]`) and `.each` tables, as well as by name.
 
 `no-cold-start-in-test` recognises restarts of Wrangler's `createTestHarness`.
 Pass `harnessModules` to also cover modules that re-export it:

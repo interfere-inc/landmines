@@ -13,6 +13,7 @@ import {
   timerModules,
 } from "../lib/sleep.ts";
 import { importsSleep } from "../lib/sleep-module.ts";
+import { testCallName } from "../lib/test-context.ts";
 
 const defaultRunNow = ["act", "waitFor", "then", "catch", "finally", "step"];
 
@@ -31,21 +32,7 @@ const testCallees = new Set([
 
 const storyFile = /\.stories\.[cm]?[jt]sx?$/u;
 
-const calleeRoot: (node: ESTree.Node) => string | undefined = (node) => {
-  if (node.type === "CallExpression") {
-    return calleeRoot(node.callee);
-  }
-
-  if (node.type === "MemberExpression") {
-    return calleeRoot(node.object);
-  }
-
-  if (node.type === "TaggedTemplateExpression") {
-    return calleeRoot(node.tag);
-  }
-
-  return node.type === "Identifier" ? node.name : undefined;
-};
+type RootName = (callee: ESTree.Node) => string | undefined;
 
 function calleeName(node: ESTree.Node) {
   if (node.type === "Identifier") {
@@ -63,6 +50,7 @@ function fakeTimerScope(
   node: ESTree.Node,
   runNow: ReadonlySet<string>,
   isStory: boolean,
+  rootName: RootName,
 ) {
   let current = node;
   let sharedSetup = false;
@@ -79,7 +67,7 @@ function fakeTimerScope(
     }
 
     const name =
-      call?.type === "CallExpression" ? calleeRoot(call.callee) : undefined;
+      call?.type === "CallExpression" ? rootName(call.callee) : undefined;
 
     const member =
       call?.type === "CallExpression" && call.callee.type === "MemberExpression"
@@ -128,7 +116,8 @@ const inTestBody: (
   node: ESTree.Node,
   runNow: ReadonlySet<string>,
   isStory: boolean,
-) => boolean = (node, runNow, isStory) => {
+  rootName: RootName,
+) => boolean = (node, runNow, isStory, rootName) => {
   let current: ESTree.Node | null = node.parent;
 
   while (
@@ -150,13 +139,13 @@ const inTestBody: (
     return false;
   }
 
-  if (testCallees.has(calleeRoot(parent.callee) ?? "")) {
+  if (testCallees.has(rootName(parent.callee) ?? "")) {
     return true;
   }
 
   return (
     runNow.has(calleeName(parent.callee) ?? "") &&
-    inTestBody(parent, runNow, isStory)
+    inTestBody(parent, runNow, isStory, rootName)
   );
 };
 
@@ -225,6 +214,8 @@ export const noFixedSleep = defineRule({
     const [options] = noFixedSleepOptions.parse(context.options);
     const runNow = new Set(options?.runNow ?? defaultRunNow);
     const isStory = storyFile.test(context.filename.replaceAll("\\", "/"));
+    const rootName: RootName = (callee) =>
+      testCallName(context.sourceCode, callee);
     const sleeps: ESTree.Node[] = [];
     const fakeTimers = new Set<ESTree.Node>();
     const blockingSleeps: ESTree.Node[] = [];
@@ -356,7 +347,7 @@ export const noFixedSleep = defineRule({
           isMember(node.callee, "vi", "useFakeTimers") ||
           isMember(node.callee, "jest", "useFakeTimers")
         ) {
-          fakeTimers.add(fakeTimerScope(node, runNow, isStory));
+          fakeTimers.add(fakeTimerScope(node, runNow, isStory, rootName));
         }
 
         if (isTimedWait(node)) {
@@ -365,7 +356,7 @@ export const noFixedSleep = defineRule({
 
         if (
           isMember(node.callee, "Bun", "sleepSync") &&
-          inTestBody(node, runNow, isStory)
+          inTestBody(node, runNow, isStory, rootName)
         ) {
           blockingSleeps.push(node);
         }
@@ -376,7 +367,7 @@ export const noFixedSleep = defineRule({
         }
       },
       AwaitExpression(node) {
-        if (!inTestBody(node, runNow, isStory)) {
+        if (!inTestBody(node, runNow, isStory, rootName)) {
           return;
         }
 
@@ -395,13 +386,16 @@ export const noFixedSleep = defineRule({
         if (
           node.argument &&
           isSleep(node.argument) &&
-          inTestBody(node, runNow, isStory)
+          inTestBody(node, runNow, isStory, rootName)
         ) {
           sleeps.push(node.argument);
         }
       },
       ArrowFunctionExpression(node) {
-        if (isSleep(node.body) && inTestBody(node.body, runNow, isStory)) {
+        if (
+          isSleep(node.body) &&
+          inTestBody(node.body, runNow, isStory, rootName)
+        ) {
           sleeps.push(node.body);
         }
       },

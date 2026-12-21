@@ -506,3 +506,70 @@ test.each(
     expect(result.status).toBe(0);
   },
 );
+
+test("reports a real-timer sleep after another test restores real timers", () => {
+  const result = lint(
+    'import { test, vi } from "vitest"; test("advances a fake clock", () => { vi.useFakeTimers(); vi.advanceTimersByTime(100); vi.useRealTimers(); }); test("waits on the real clock", async () => { await new Promise((resolve) => setTimeout(resolve, 100)); });',
+    false,
+    "testing",
+    configuration(),
+    "fixture.test.ts",
+  );
+
+  expect(result.status).toBe(1);
+  expect(
+    result.output.match(/Replace this fixed sleep with a signal/gu),
+  ).toHaveLength(1);
+});
+
+test("reports sleeps in tests called through aliases, variables and tables", () => {
+  const result = lint(
+    [
+      'import * as vitest from "vitest";',
+      'import { test, test as check } from "vitest";',
+      "const sleep = () => new Promise((resolve) => setTimeout(resolve, 100));",
+      'test("test", async () => { await sleep(); });',
+      'check("import renamed", async () => { await sleep(); });',
+      "const assigned = test;",
+      'assigned("assigned to a variable", async () => { await sleep(); });',
+      "const { test: destructured } = vitest;",
+      'destructured("destructured", async () => { await sleep(); });',
+      'vitest["test"]("computed member", async () => { await sleep(); });',
+      "const table = test.each([1]);",
+      'table("table %s", async () => { await sleep(); });',
+      'vitest.it("namespace member", async () => { await sleep(); });',
+    ].join("\n"),
+    false,
+    "testing",
+    configuration(),
+    "fixture.test.ts",
+  );
+
+  expect(result.status).toBe(1);
+  expect(
+    result.output.match(/Replace this fixed sleep with a signal/gu),
+  ).toHaveLength(7);
+});
+
+test.each(
+  lintBatch(
+    [
+      'import { test as check } from "vitest"; check("fake", async () => { vi.useFakeTimers(); await scheduler.wait(1); });',
+      'import { beforeEach as setup, test as check } from "vitest"; setup(() => { vi.useFakeTimers(); }); check("fake", async () => { await scheduler.wait(1); });',
+      'import { check } from "./runner"; check("x", async () => { await scheduler.wait(1); });',
+      'import * as runner from "./runner"; runner.check("x", async () => { await scheduler.wait(1); });',
+      'const run = load; run("x", async () => { await scheduler.wait(1); });',
+      'const { serve: check } = server; check("x", async () => { await scheduler.wait(1); });',
+      'import * as vitest from "vitest"; vitest[name]("x", async () => { await scheduler.wait(1); });',
+    ],
+    false,
+    "testing",
+    configuration(),
+    "fixture.test.ts",
+  ),
+)(
+  "allows renamed tests under fake timers and non-test callees: %s",
+  (_, result) => {
+    expect(result.status).toBe(0);
+  },
+);
