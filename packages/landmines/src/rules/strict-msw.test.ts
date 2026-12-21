@@ -66,6 +66,8 @@ const lenient = [
   `${server}setupServer().listen({ onUnhandledRequest: "error", onUnhandledRequest: "bypass" });`,
   `${worker}setupWorker().start({ onUnhandledFrame: "error", "onUnhandledFrame": "warn" });`,
   `${server}setupServer().listen({ onUnhandledRequest: "error", ...options });`,
+  `${server}const server = setupServer(); export function start(overrides) { server.listen({ onUnhandledRequest: "error", ...overrides }); }`,
+  `${server}const overrides = { onUnhandledRequest: "bypass" };\nconst server = setupServer(); server.listen({ onUnhandledRequest: "error", ...overrides });`,
   `${server}setupServer().listen({ onUnhandledRequest: "error", ...{ onUnhandledRequest: "bypass" } });`,
   `${worker}setupWorker().start({ ...{ onUnhandledFrame: "error" }, ...{ onUnhandledFrame: "warn" } });`,
   `${server}setupServer().listen({ onUnhandledRequest: "error", [option]: "bypass" });`,
