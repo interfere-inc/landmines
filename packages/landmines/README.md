@@ -88,7 +88,7 @@ Requires Oxlint 1.81 or later and Node 22.18 or later.
 | `no-imported-mutation`       | Assigning to, defining or deleting properties of an imported module's object (`env.X = …`, `Object.assign(env, …)`, `Reflect.deleteProperty(env, …)`) in test, fixture and test-utils files. Pass values through options, bindings or a scoped override such as `withEnv`.        |
 | `no-elapsed-time-bound`      | Upper bounds on elapsed wall-clock time (`expect(Date.now() - start).toBeLessThan(…)`), which fail on a loaded runner. Assert deadline ordering instead.                                                                                                                          |
 | `no-cold-start-in-test`      | Spawning a process, browser, Miniflare or Wrangler runtime, or running a toolchain build, inside a test body or a test-scoped `test.extend` fixture, so the test timeout measures a cold start. Start it in `beforeAll` or a `{ scope: "worker" }` fixture.                       |
-| `no-cold-import-in-test`     | A dynamic `import()` only a test reaches, so the test timeout measures a cold module load. Import it once at module scope or in `beforeAll`.                                                                                                                                      |
+| `no-cold-import-in-test`     | A dynamic `import()` only a test reaches, directly or through a function imported from a relative module, so the test timeout measures a cold module load. Import it once at module scope or in `beforeAll`.                                                                      |
 | `no-styling-class-assertion` | Asserting Tailwind colour or visibility classes in `*.browser.test.tsx`. Assert the accessible state they encode.                                                                                                                                                                 |
 | `no-clipboard-read-text`     | `navigator.clipboard.readText()` in `*.browser.test.*` files, which share one clipboard across parallel files.                                                                                                                                                                    |
 
@@ -160,6 +160,16 @@ export (`default` for a default export):
   ]
 }
 ```
+
+`no-cold-import-in-test` also follows a test's call to a function, or to a
+method of an object literal such as a Worker's `export default { fetch }`,
+exported by a module imported from a relative path. It reports the call when
+that function, or a function it calls in the same module, runs an `import()`
+of a module that the helper module does not import statically and the test
+file does not load at module scope, in `describe` or in `beforeAll`. It does
+not follow package or alias imports, deeper imports, calls through `this` or
+other objects, or a Worker that runs in a separate runtime (Miniflare,
+Wrangler) and is reached over `fetch`, so those cold imports go unreported.
 
 `no-test-doubles` recognises bindings passed to Hono apps built with `new Hono()`
 or `new OpenAPIHono()`. Pass `appFactories` to name your own app factories:
