@@ -25,7 +25,14 @@ function isSilentHandler(node: ESTree.Node | undefined) {
   const { body } = node;
 
   if (body?.type === "BlockStatement") {
-    return body.body.length === 0;
+    const [statement, ...rest] = body.body;
+
+    return (
+      statement === undefined ||
+      (rest.length === 0 &&
+        statement.type === "ReturnStatement" &&
+        (statement.argument === null || isEmptyValue(statement.argument)))
+    );
   }
 
   return body !== null && isEmptyValue(body);
