@@ -6,6 +6,7 @@ import { allowlistSchema, reportAllowed } from "../lib/allowlist.ts";
 const testFunctions = new Set(["test", "it", "describe", "suite"]);
 const configTimeouts = new Set(["testTimeout", "hookTimeout"]);
 const testTimeouts = new Set(["timeout"]);
+const playwrightConfigTimeouts = new Set(["timeout", "globalTimeout"]);
 
 function keyName(property: ESTree.Node) {
   if (property.type !== "Property" || property.computed) {
@@ -289,6 +290,33 @@ export const noFlakeMasking = defineRule({
       }
     }
 
+    function inspectConfigTimeouts(
+      ...nodes: (ESTree.Node | undefined | null)[]
+    ) {
+      for (const node of nodes) {
+        if (node?.type !== "ObjectExpression") {
+          continue;
+        }
+
+        for (const property of node.properties) {
+          if (property.type !== "Property") {
+            continue;
+          }
+
+          const key = keyName(property);
+
+          if (key !== null && playwrightConfigTimeouts.has(key)) {
+            timeouts.push(property);
+          } else if (
+            key === "projects" &&
+            property.value.type === "ArrayExpression"
+          ) {
+            inspectConfigTimeouts(...property.value.elements);
+          }
+        }
+      }
+    }
+
     return {
       CallExpression(node) {
         const { callee } = node;
@@ -324,6 +352,8 @@ export const noFlakeMasking = defineRule({
           playwrightImport(source, callee)
         ) {
           inspectRetries(...node.arguments);
+
+          inspectConfigTimeouts(...node.arguments);
 
           return;
         }
