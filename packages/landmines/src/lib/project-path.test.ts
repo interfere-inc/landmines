@@ -23,6 +23,7 @@ const rules = {
   "max-files-per-directory": ["error", { max: 1 }],
   "no-shared-signal": "error",
   "no-unsignaled-poll": "error",
+  "no-test-doubles": "error",
 };
 
 const sources = {
@@ -31,6 +32,8 @@ const sources = {
   "src/wait.ts":
     "declare const ready: () => boolean;\ndeclare const sleep: (ms: number) => Promise<void>;\n\nexport const waitUntilReady = async () => {\n  const deadline = Date.now() + 5000;\n\n  while (Date.now() < deadline && !ready()) {\n    await sleep(50);\n  }\n};\n",
   "src/two.ts": "export const a = 1;\nexport const b = 2;\n",
+  "src/env.ts":
+    'export const env = { CACHE: { get: async () => "x" } } as unknown as Env;\n',
   "e2e/signal.ts": "export const deadline = AbortSignal.timeout(5000);\n",
 };
 
@@ -103,6 +106,7 @@ const expected = {
   "max-files-per-directory": 1,
   "no-shared-signal": 1,
   "no-unsignaled-poll": 0,
+  "no-test-doubles": 0,
 };
 
 test.each([
