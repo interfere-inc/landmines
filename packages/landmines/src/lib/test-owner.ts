@@ -49,6 +49,10 @@ const resolvers = {
   }),
 };
 
+export function resolveImport(importer: string, specifier: string) {
+  return resolvers.import.resolveFileSync(importer, specifier).path;
+}
+
 function requireBindings(file: Node) {
   const scopes = new WeakSet<Node>();
 

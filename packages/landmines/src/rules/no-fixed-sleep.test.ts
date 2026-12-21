@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterAll, expect, test } from "vitest";
 
 import { lint, lintBatch, ruleConfiguration } from "./rule.test-utils";
@@ -64,6 +64,11 @@ const sleeps = [
   "const nap = function (ms) { return Bun.sleep(ms); }; beforeEach(async () => { await nap(5); });",
   'import { setTimeout as wait } from "node:timers/promises"; const sleep = (ms) => wait(ms); test("x", async () => { await sleep(5); });',
   "test('x', async () => { jest.useRealTimers(); await scheduler.wait(1); });",
+  "async function backoff(attempt) { await scheduler.wait(2 ** attempt); } test('x', async () => { await backoff(1); });",
+  "async function localSleep() { await new Promise((resolve) => setTimeout(resolve, 50)); } test('local async sleep', async () => { await localSleep(); });",
+  "const settle = async () => { const { promise, resolve } = Promise.withResolvers<undefined>(); setTimeout(() => resolve(undefined), 50); await promise; }; test('x', async () => { await settle(); });",
+  "async function settle() { const ready = Promise.withResolvers(); setTimeout(ready.resolve, 50); await ready.promise; } beforeEach(async () => { await settle(); });",
+  "test('x', async () => { const { promise, resolve } = Promise.withResolvers(); setTimeout(resolve, 50); await promise; });",
 ];
 
 const signals = [
@@ -78,7 +83,6 @@ const signals = [
   "test('x', async () => { const ready = Promise.withResolvers(); await ready.promise; });",
   "test('x', async () => { vi.useFakeTimers(); await new Promise((resolve) => { setTimeout(resolve, 250); }); });",
   "test('x', async () => { serve(async () => { await scheduler.wait(10); return new Response(); }); });",
-  "async function backoff(attempt) { await scheduler.wait(2 ** attempt); } test('x', async () => { await backoff(1); });",
   "test('x', async () => { await Promise.race([work, new Promise((resolve) => { setTimeout(() => resolve('pending'), 0); })]); });",
   "test('x', async () => { await new Promise((resolve) => { setTimeout(resolve, 10); queueMicrotask(resolve); }); });",
   "test('x', async () => { await new Promise((resolve) => { emitter.once('done', resolve); }); });",
@@ -94,6 +98,10 @@ const signals = [
   "beforeEach(async () => { await run(async () => { await scheduler.wait(10); }); });",
   "test('x', async () => { await act(async () => { serve(async () => { await scheduler.wait(10); return new Response(); }); }); });",
   "async function settle() { await act(async () => { await scheduler.wait(1); }); } test('x', async () => { await settle(); });",
+  "async function opened() { const { promise, resolve } = Promise.withResolvers(); emitter.once('open', resolve); await promise; } test('x', async () => { await opened(); });",
+  "async function settle() { const first = Promise.withResolvers(); const second = Promise.withResolvers(); setTimeout(first.resolve, 50); await second.promise; } test('x', async () => { await settle(); });",
+  "test('x', async () => { const { promise, resolve } = Promise.withResolvers(); server.on('listening', resolve); await promise; });",
+  "test('x', async () => { const pause = async () => { await scheduler.wait(1); }; { const pause = async () => {}; await pause(); } });",
   "act(async () => { await scheduler.wait(1); });",
   'import { expect, jest, test } from "@jest/globals"; test("x", async () => { jest.useFakeTimers({ advanceTimers: true }); await new Promise((resolve) => setTimeout(resolve, 200)); expect(1).toBe(1); });',
   'import { jest, test } from "bun:test"; test("x", async () => { jest.useFakeTimers(); await new Promise((resolve) => setTimeout(resolve, 200)); });',
@@ -438,5 +446,63 @@ test.each(["vi", "jest"])(
     expect(
       result.output.match(/Replace this fixed sleep with a signal/gu),
     ).toHaveLength(1);
+  },
+);
+
+const fixtures = {
+  "sleep.fixture.ts":
+    "export async function settle() { const { promise, resolve } = Promise.withResolvers<undefined>(); setTimeout(() => resolve(undefined), 50); await promise; }",
+  "helpers.ts":
+    "export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)); export async function load(url: string) { await fetch(url); }",
+  "timers.ts":
+    'import { setTimeout as wait } from "node:timers/promises"; const pause = (ms: number) => wait(ms); export { pause as nap }; export default async function rest() { await Bun.sleep(5); }',
+};
+
+for (const [name, code] of Object.entries(fixtures)) {
+  writeFileSync(join(directory, name), code);
+}
+
+function fromFixtures(name: string) {
+  return `../../${basename(directory)}/${name}`;
+}
+
+test.each(
+  lintBatch(
+    [
+      `import { test } from "vitest"; import { settle } from "${fromFixtures("sleep.fixture")}"; test("imported sleep", async () => { await settle(); });`,
+      `import { sleep } from "${fromFixtures("helpers")}"; test("waits", async () => { await sleep(2_000); });`,
+      `import { sleep as nap } from "${fromFixtures("helpers.ts")}"; beforeEach(async () => { await nap(5); });`,
+      `import { nap } from "${fromFixtures("timers")}"; test("x", async () => { await nap(5); });`,
+      `import rest from "${fromFixtures("timers")}"; test("x", async () => { await rest(); });`,
+    ],
+    false,
+    "testing",
+    configuration(),
+    "fixture.test.ts",
+  ),
+)("rejects a sleep helper imported from a local module: %s", (_, result) => {
+  expect(result.status).toBe(1);
+  expect(result.output).toContain("Replace this fixed sleep with a signal");
+});
+
+test.each(
+  lintBatch(
+    [
+      `import { load } from "${fromFixtures("helpers")}"; test("x", async () => { await load("/"); });`,
+      `import { pause } from "${fromFixtures("timers")}"; test("x", async () => { await pause(5); });`,
+      `import { sleep } from "${fromFixtures("missing")}"; test("x", async () => { await sleep(5); });`,
+      'import { sleep } from "sleep-package"; test("x", async () => { await sleep(5); });',
+      `import { sleep } from "${fromFixtures("helpers")}"; test("x", async () => { vi.useFakeTimers(); await sleep(5); });`,
+      `import { sleep } from "${fromFixtures("helpers")}"; export async function retry() { await sleep(5); }`,
+    ],
+    false,
+    "testing",
+    configuration(),
+    "fixture.test.ts",
+  ),
+)(
+  "allows imported non-sleeping helpers, packages and fake timers: %s",
+  (_, result) => {
+    expect(result.status).toBe(0);
   },
 );
