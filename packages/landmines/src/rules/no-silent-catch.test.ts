@@ -41,6 +41,9 @@ test.each([
   "document.fonts.ready.then(measure).catch(() => {});",
   "flush().catch(() => {}).finally(done);",
   "flush().then(done, () => {});",
+  'flush()["catch"](() => {});',
+  'flush()["then"](done, () => {});',
+  'flush().catch(() => {})["finally"](done);',
   "function hide() { this.flush().catch(() => {}); }",
 ])(
   "reports a discarded promise with an empty rejection handler: %s",
@@ -59,9 +62,16 @@ test.each([
   "flush().catch((error) => log.warn('flush failed', { error }));",
   "flush().catch(() => false);",
   "flush().then(done);",
+  'await flush()["catch"](() => {});',
   "fireAndForget(flush());",
 ])("allows awaited, returned and handled rejections: %s", (code) => {
   expect(messages(code)).toStrictEqual([]);
+});
+
+test("does not use a computed identifier as the method name", () => {
+  expect(
+    messages('const then = "addEventListener"; win[then]("resize", () => {});'),
+  ).toStrictEqual([]);
 });
 
 test.each([
