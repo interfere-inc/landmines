@@ -218,3 +218,72 @@ export const testCallName: (
     }
   }
 };
+
+function chainRoot(node: ESTree.Node) {
+  let current = node;
+
+  while (true) {
+    if (current.type === "CallExpression") {
+      current = current.callee;
+    } else if (current.type === "TaggedTemplateExpression") {
+      current = current.tag;
+    } else if (current.type === "MemberExpression") {
+      current = current.object;
+    } else {
+      return current.type === "Identifier" ? current : undefined;
+    }
+  }
+}
+
+function definitionOf(
+  source: SourceCode,
+  node: ESTree.Node & { name: string },
+) {
+  for (
+    let scope: Scope | null = source.getScope(node);
+    scope !== null;
+    scope = scope.upper
+  ) {
+    const variable = scope.set.get(node.name);
+
+    if (variable) {
+      return variable.defs[0]?.node ?? null;
+    }
+  }
+
+  return null;
+}
+
+export function testApiName(source: SourceCode, node: ESTree.Node) {
+  const name = testCallName(source, node);
+  const root = chainRoot(node);
+
+  if (name === undefined || root === undefined) {
+    return name;
+  }
+
+  const definition = definitionOf(source, root);
+
+  if (
+    definition === null ||
+    definition.type === "ImportSpecifier" ||
+    definition.type === "ImportDefaultSpecifier" ||
+    definition.type === "ImportNamespaceSpecifier"
+  ) {
+    return name;
+  }
+
+  if (definition.type !== "VariableDeclarator") {
+    return null;
+  }
+
+  if (definition.id.type !== "Identifier") {
+    return name;
+  }
+
+  const resolved = definition.init
+    ? testCallName(source, definition.init)
+    : undefined;
+
+  return resolved !== undefined && testApis.has(resolved) ? name : undefined;
+}

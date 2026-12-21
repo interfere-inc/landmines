@@ -27,7 +27,9 @@ const selfQueries = [
   'const frame = <div className={cn("@container", active && "@lg:grid")} />;',
   `const frame = <div className={\`@container \${gap} @3xl:flex-row\`} />;`,
   'const frame = <Shell contentClassName="@container @3xl:p-8" />;',
-  'const frame = <div className={"@container @xl:[&>*]:p-4"} />;',
+  'const frame = <div className="@container [.dark_&]:@md:grid" />;',
+  'const frame = <div className={clsx("@container", twMerge("@md:block"))} />;',
+  'const frame = <section className="@container/page"><div className="@container/side @md/side:grid" /></section>;',
   'const frame = <div className={flag ? "@container @md:block" : "flex"} />;',
   'const frame = <div className={cn("@container", flag ? "@md:block" : "flex")} />;',
   'const frame = <div className={cn(flag ? "@container" : "flex", other ? "@md:block" : "grid")} />;',
@@ -45,6 +47,14 @@ const ancestorQueries = [
   'const frame = <div className={flag ? "@container" : "@md:block"} />;',
   'const frame = <div className={cn("flex", flag ? "@container flex-col" : "@3xl:flex-row")} />;',
   `const frame = <div className={\`flex \${nested ? "@sm:flex" : "@container"}\`} />;`,
+  'const frame = <div className={"@container @xl:[&>*]:p-4"} />;',
+  'const frame = <div className="@container *:@md:grid" />;',
+  'const frame = <div className="@container @md:*:grid" />;',
+  'const frame = <div className="@container [&_li]:@md:grid" />;',
+  'const frame = <div className="@container"><div className="@container @md:grid" /></div>;',
+  'const frame = <section className="@container/page"><div><div className="@container @md/page:grid" /></div></section>;',
+  'const frame = <div className={cn("@container", getColor("@md:block"))} />;',
+  `const frame = <div className={\`@container \${tone("@md:block")}\`} />;`,
 ];
 
 test.each(lintBatch(selfQueries, false, "style", configuration, "fixture.tsx"))(

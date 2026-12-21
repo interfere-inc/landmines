@@ -46,6 +46,8 @@ const helpers = {
   "object.ts":
     'import { build } from "vite";\n\nexport default {\n  async bundle() {\n    await build({});\n  },\n  name: "app",\n} satisfies Record<string, unknown>;\n',
   "broken.ts": "export function start( {",
+  "container.ts":
+    'import { GenericContainer } from "testcontainers";\n\nexport async function database() {\n  return new GenericContainer("postgres").withExposedPorts(5432).start();\n}\n\nconst cardContainer = { start() { return 1; } };\n\nexport function card() {\n  return cardContainer.start();\n}\n',
 };
 
 for (const [name, code] of Object.entries(helpers)) {
@@ -79,8 +81,14 @@ const starts = [
   ['import { chromium as engine } from "@playwright/test";', "engine.launch()"],
   ['import { Miniflare } from "miniflare";', "new Miniflare({})"],
   ['import { unstable_dev } from "wrangler";', 'unstable_dev("worker.ts")'],
-  ["", "postgresContainer.start()"],
-  ['import { generateProject } from "./project";', "generateProject()"],
+  [
+    'import { PostgreSqlContainer } from "@testcontainers/postgresql"; const postgresContainer = new PostgreSqlContainer("postgres").withDatabase("app");',
+    "postgresContainer.start()",
+  ],
+  [
+    'import { GenericContainer } from "testcontainers";',
+    'new GenericContainer("x").withExposedPorts(1).start()',
+  ],
 ];
 
 test.each(starts)(
@@ -104,6 +112,13 @@ test.each([
   'test("x", () => { beforeEach(async () => { await chromium.launch(); }); });',
   'test("x", () => { const chromium = { launch() {} }; chromium.launch(); });',
   "async function fixture() { return chromium.launch(); }",
+  'test("x", () => { onTestFailed(async () => { await chromium.launch(); }); });',
+  'test("x", () => { aroundEach(async (run) => { await chromium.launch(); await run(); }); });',
+  'function it(name, run) { return run(); } it("x", async () => { await chromium.launch(); });',
+  'test("x", () => { const open = () => chromium.launch(); });',
+  'import { generateProject } from "./fixtures"; test("x", () => { generateProject(); });',
+  'const cardContainer = { start() {} }; test("x", () => { cardContainer.start(); });',
+  'import { GenericContainer } from "./containers"; test("x", async () => { await new GenericContainer("x").start(); });',
 ])("allows hooks, fixtures and shadowed imports: %s", (code) => {
   expect(
     linter.verify(`import { chromium } from "playwright"; ${code}`, config),
@@ -247,6 +262,11 @@ test.each([
   'function boot() { spawnSync("bun"); } function start() { boot(); } test("x", () => { start(); });',
   'test("x", () => { start(); }); function start() { spawnSync("bun"); }',
   'async function start() { await Promise.all([1].map(() => spawnSync("bun"))); } test.each([1])("x", async () => { await start(); });',
+  'test("x", () => { const run = () => spawnSync("bun"); run(); });',
+  'describe("a", () => { const setup = () => spawnSync("bun"); test("x", () => { setup(); }); }); describe("b", () => { const setup = () => 1; test("y", () => { setup(); }); });',
+  'function body() { spawnSync("bun"); } it("case", body);',
+  'import { it as check } from "vitest"; check("x", () => { spawnSync("bun"); });',
+  'import { $ } from "execa"; async function list() { await $`ls`; } test("x", async () => { await list(); });',
 ])("reports a local helper that starts a process: %s", (code) => {
   expect(
     linter
@@ -316,6 +336,7 @@ test.each([
   'import { relay } from "./nested"; test("x", () => { relay(); });',
   'import app from "./object"; test("x", async () => { await app.bundle(); });',
   'import { runTool } from "./helper"; function check() { return runTool([]); } test("x", async () => { await check(); });',
+  'import { database } from "./container"; test("x", async () => { await database(); });',
 ])("reports a start behind a helper from a local module: %s", (code) => {
   expect(localMessages(code)).toStrictEqual(["cold"]);
 });
@@ -338,6 +359,7 @@ test.each([
   'import { start } from "./missing"; test("x", () => { start(); });',
   'import { start } from "@acme/arrow"; test("x", () => { start(); });',
   'import { runTool } from "./helper"; test("x", async () => { const runTool = () => 1; runTool(); });',
+  'import { card } from "./container"; test("x", () => { card(); });',
 ])("allows in-process local helpers and unresolved modules: %s", (code) => {
   expect(localMessages(code)).toStrictEqual([]);
 });

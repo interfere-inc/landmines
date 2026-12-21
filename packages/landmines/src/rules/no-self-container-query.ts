@@ -4,6 +4,20 @@ import type { ESTree } from "@oxlint/plugins";
 const classAttribute = /^(?:class|className|\w+ClassName)$/u;
 const containerUtility = /^!?@container(?:-size)?(?:\/(?<name>[\w-]+))?!?$/u;
 const queryName = /\/(?<name>[\w-]+)$/u;
+const childSelector = /^\[[^\]]*&[>_+~]/u;
+const joiners = new Set([
+  "cn",
+  "clsx",
+  "classnames",
+  "classNames",
+  "cx",
+  "twMerge",
+  "twJoin",
+]);
+
+function childVariant(variant: string) {
+  return variant === "*" || variant === "**" || childSelector.test(variant);
+}
 
 function segments(token: string) {
   const parts: string[] = [];
@@ -40,6 +54,10 @@ function utilities(classes: string) {
 
     if (container) {
       containers.add(container.groups?.["name"] ?? "");
+    }
+
+    if (parts.some((variant) => childVariant(variant))) {
+      continue;
     }
 
     for (const variant of parts) {
@@ -89,10 +107,35 @@ function exclusive(left: Branches, right: Branches) {
   return false;
 }
 
+function calleeName(node: ESTree.Node) {
+  if (node.type === "Identifier") {
+    return node.name;
+  }
+
+  return node.type === "MemberExpression" &&
+    !node.computed &&
+    node.property.type === "Identifier"
+    ? node.property.name
+    : undefined;
+}
+
+function unrelatedCall(call: ESTree.CallExpression, child: ESTree.Node) {
+  return (
+    call.arguments.some((argument) => argument === child) &&
+    !joiners.has(calleeName(call.callee) ?? "") &&
+    call.parent.type !== "JSXExpressionContainer"
+  );
+}
+
 function classAttributeOf(node: ESTree.Node) {
+  let child = node;
   let current: ESTree.Node | null = node.parent;
 
   while (current) {
+    if (current.type === "CallExpression" && unrelatedCall(current, child)) {
+      return null;
+    }
+
     if (current.type === "JSXAttribute") {
       return current.name.type === "JSXIdentifier" &&
         classAttribute.test(current.name.name)
@@ -104,10 +147,26 @@ function classAttributeOf(node: ESTree.Node) {
       return null;
     }
 
+    child = current;
     current = current.parent;
   }
 
   return null;
+}
+
+function enclosingElements(attribute: ESTree.JSXAttribute) {
+  const elements: ESTree.JSXElement[] = [];
+  for (
+    let current: ESTree.Node | null = attribute.parent.parent?.parent ?? null;
+    current;
+    current = current.parent
+  ) {
+    if (current.type === "JSXElement") {
+      elements.push(current);
+    }
+  }
+
+  return elements;
 }
 
 export const noSelfContainerQuery = defineRule({
@@ -147,10 +206,42 @@ export const noSelfContainerQuery = defineRule({
         collect(node, node.value.cooked);
       },
       "Program:exit"() {
+        const byElement = new Map<ESTree.Node, Set<string>>();
+
         for (const [attribute, values] of classes) {
+          const element = attribute.parent.parent;
+
+          if (!element) {
+            continue;
+          }
+
+          const names = byElement.get(element) ?? new Set<string>();
+
+          for (const value of values) {
+            for (const name of value.containers) {
+              names.add(name);
+            }
+          }
+
+          byElement.set(element, names);
+        }
+
+        for (const [attribute, values] of classes) {
+          const outer = new Set<string>();
+
+          for (const element of enclosingElements(attribute)) {
+            for (const name of byElement.get(element) ?? []) {
+              outer.add(name);
+            }
+          }
+
           const variants = new Set(
             values.flatMap((query) =>
               query.queries
+                .filter(
+                  ({ name }) =>
+                    !(name === "" ? outer.size > 0 : outer.has(name)),
+                )
                 .filter(({ name }) =>
                   values.some(
                     (container) =>

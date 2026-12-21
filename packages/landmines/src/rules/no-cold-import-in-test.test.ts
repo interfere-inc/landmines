@@ -67,6 +67,15 @@ test.each([
   'async function boot() { return import("./a.js"); } async function load() { return boot(); } test("x", async () => { await load(); });',
   'test("x", async () => { await load(); }); async function load() { return import("./a.js"); }',
   'describe("d", () => { test("x", async () => { await import("./a.js"); }); });',
+  'describe("a", () => { const load = () => import("./a.js"); beforeAll(() => load()); test("x", async () => { await load(); }); }); describe("b", () => { const load = () => import("./b.js"); test("y", async () => { await load(); }); });',
+  'const load = () => import("./a.js"); describe("a", () => { test("x", async () => { await load(); }); }); describe("b", () => { beforeAll(load); test("y", async () => { await load(); }); });',
+  'describe("a", () => { test("x", async () => { await import("./a.js"); }); }); describe("b", () => { beforeAll(async () => { await warm(); }); }); async function warm() { return import("./a.js"); }',
+  'async function body() { await import("./a.js"); } it("case", body);',
+  'import { it as check } from "vitest"; check("x", async () => { await import("./a.js"); });',
+  'import * as vitest from "vitest"; vitest.test("x", async () => { await import("./a.js"); });',
+  'import "./a.ts"; test("x", async () => { await import("./a.js"); });',
+  'vi.unmock(import("./a.js")); test("x", async () => { await import("./a.js"); });',
+  'import { vi as mocks } from "vitest"; mocks.mock(import("./a.js"), () => ({})); test("x", async () => { await import("./a.js"); });',
 ])("reports a cold dynamic import only a test reaches: %s", (code) => {
   expect(messages(code)).toStrictEqual(["cold"]);
 });
@@ -78,6 +87,7 @@ test.each([
   'beforeEach(async () => { await import("./a.js"); }); test("x", () => { expect(1).toBe(1); });',
   'afterEach(async () => { await import("./a.js"); });',
   'test("x", async () => { onTestFinished(async () => { await import("./a.js"); }); });',
+  'describe("a", () => { beforeAll(async () => { await import("./a.js"); }); }); describe("b", () => { test("y", async () => { await import("./a.js"); }); });',
 ])(
   "reports the first cold import a hook makes directly, under its own message: %s",
   (code) => {
@@ -100,6 +110,10 @@ test.each([
   'async function load() { return import("./a.js"); } await load(); test("x", async () => { await load(); });',
   'test("x", async ({ name }) => { await import(name); });',
   'async function load() { return import("./a.js"); } export const loaded = load;',
+  'const load = () => import("./a.js"); beforeAll(load); test("x", async () => { await load(); });',
+  'const load = () => import("./a.js"); describe("a", () => { beforeAll(load); test("x", async () => { await load(); }); }); test("y", async () => { await load(); });',
+  'async function body() { await import("./a.js"); } describe("d", body); test("x", async () => { await import("./a.js"); });',
+  'import "./a"; test("x", async () => { await import("./a.ts"); });',
 ])("allows warm, hook and non-test imports: %s", (code) => {
   expect(messages(code)).toStrictEqual([]);
 });
@@ -109,9 +123,14 @@ test.each([
   'router.afterEach(async () => { await import("./auth.js"); });',
   'router.beforeAll(async () => { await import("./auth.js"); });',
   'api.extend(async () => { await import("./auth.js"); });',
-])("allows a hook name on a non-test object in production: %s", (code) => {
-  expect(messages(code, "src/router.ts")).toStrictEqual([]);
-});
+  'function it(name, run) { return run(); } it("x", async () => import("./auth.js"));',
+  'const test = (name, run) => run(); test("x", async () => import("./auth.js"));',
+])(
+  "allows a hook name on a non-test object or a locally defined test API in production: %s",
+  (code) => {
+    expect(messages(code, "src/router.ts")).toStrictEqual([]);
+  },
+);
 
 test.each([
   [

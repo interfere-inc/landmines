@@ -66,14 +66,14 @@ Requires Oxlint 1.81 or later and Node 22.18 or later.
 
 ### Correctness
 
-| Rule                        | What it stops                                                                                                                                                                                                                                  |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `no-conditional-expect`     | Assertions behind `if`, `&&`, `?:`, `catch`, a promise rejection callback (`.catch(cb)`, `.then(_, cb)`) or an earlier `if (…) return`, including inside hand-written fakes, which pass silently when the branch is skipped.                   |
-| `no-silent-catch`           | A discarded promise with an empty rejection handler (`void p.catch(() => {})`, or one that only returns `undefined` or `null`), which makes failures disappear.                                                                                |
-| `strict-msw`                | Starting MSW without `onUnhandledFrame: "error"` (msw 3) or `onUnhandledRequest: "error"` (msw 2), or with either option lenient, so unmocked requests reach the network. msw 2 ignores `onUnhandledFrame`, so set `onUnhandledRequest` there. |
-| `no-stale-render-assertion` | Reading a rendered hook value synchronously after polling other state. Poll the value itself.                                                                                                                                                  |
-| `no-project-max-workers`    | `maxWorkers` inside a named Vitest project, which Vitest ignores for file scheduling. Use `fileParallelism: false`.                                                                                                                            |
-| `no-self-container-query`   | Tailwind container-query variants (`@md:`) on the element that declares the container, which never match.                                                                                                                                      |
+| Rule                        | What it stops                                                                                                                                                                                                                                                                                                                                         |
+| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no-conditional-expect`     | Assertions behind `if`, `&&`, `?:`, `catch`, a promise rejection callback (`.catch(cb)`, `.then(_, cb)`) or an earlier `if (…) return`, including inside hand-written fakes, which pass silently when the branch is skipped.                                                                                                                          |
+| `no-silent-catch`           | A discarded promise with an empty rejection handler (`void p.catch(() => {})`, or one that only returns `undefined` or `null`), which makes failures disappear.                                                                                                                                                                                       |
+| `strict-msw`                | Starting MSW without `onUnhandledFrame: "error"` (msw 3) or `onUnhandledRequest: "error"` (msw 2), or with either option lenient, so unmocked requests reach the network. msw 2 ignores `onUnhandledFrame`, so set `onUnhandledRequest` there.                                                                                                        |
+| `no-stale-render-assertion` | Reading a rendered hook value synchronously after polling other state. Poll the value itself.                                                                                                                                                                                                                                                         |
+| `no-project-max-workers`    | `maxWorkers` in a named Vitest project that shares its `sequence.groupOrder` with a sibling project (or, in a project config file, sets none), where Vitest does not apply it. Give the project its own `groupOrder` or use `fileParallelism: false`. A root `vitest.config.*` is never a project.                                                    |
+| `no-self-container-query`   | Tailwind container-query variants (`@md:`) on the element that declares the container, which never match. Child variants (`*:@md:`, `[&>*]:@md:`) and queries an enclosing JSX element's `@container` answers are allowed, and strings passed to helpers other than `cn`, `clsx`, `classnames`, `cx`, `twMerge` and `twJoin` are not read as classes. |
 
 ### Suspicious
 
@@ -130,6 +130,13 @@ literal, that starts a process directly, through a function in the same module
 or through another relative import. Helpers imported from packages or path
 aliases are not followed.
 
+Helpers are told apart by declaration, not name; a helper passed as a test
+body (`it("case", body)`) is followed, and a start inside a local function
+counts only where that function is called. Tests and hooks are found by import
+binding, so `it as check` is checked and a module's own `it` is not. A
+container's `.start()` is reported when the container is built with `new` from
+`testcontainers` or `@testcontainers/*`, directly or through builder calls.
+
 `no-cold-start-in-test` recognises restarts of Wrangler's `createTestHarness`.
 Pass `harnessModules` to also cover modules that re-export it:
 
@@ -177,6 +184,15 @@ Wrangler) and is reached over `fetch`, so those cold imports go unreported.
 `R2Bucket`, `Queue`, `WorkflowStep`, `WorkflowEvent`, `Fetcher`,
 `DurableObjectNamespace`) and a class that `implements` one of them. Use `env`
 from `cloudflare:workers` and the helpers in `cloudflare:test` instead.
+
+`no-cold-import-in-test` finds tests, suites and hooks by import binding
+(`it as check`, `vitest.test`), so a module that defines its own `it` is not a
+test file. Helpers are told apart by declaration, not name, and a helper passed
+by reference (`beforeAll(load)`, `it("case", body)`) runs as the callback. A
+`beforeAll` warms its own suite and the tests after that suite, not earlier
+ones. `vi.mock(import("./x"))` and type-only imports do not load a module, and
+`./foo.ts` and `./foo.js` are different modules; a specifier without an
+extension matches either.
 
 `no-test-doubles` recognises bindings passed to Hono apps built with `new Hono()`
 or `new OpenAPIHono()`. Pass `appFactories` to name your own app factories:

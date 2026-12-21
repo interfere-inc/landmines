@@ -13,7 +13,10 @@ import {
 } from "../lib/cold-start.ts";
 import type { Builder } from "../lib/cold-start.ts";
 import { imported } from "../lib/import-binding.ts";
+import { helperFunction, namedFunction } from "../lib/local-helper.ts";
+import type { FunctionNode } from "../lib/local-helper.ts";
 import { localModule } from "../lib/local-module.ts";
+import { testApiName } from "../lib/test-context.ts";
 
 const coldStartOptions = z
   .tuple([
@@ -37,6 +40,8 @@ const hooks = new Set([
   "afterAll",
   "afterEach",
   "onTestFinished",
+  "onTestFailed",
+  "aroundEach",
   "extend",
 ]);
 
@@ -44,25 +49,9 @@ const harnessRestarts = new Set(["listen", "update", "reset"]);
 
 const testModules = new Set(["vitest", "@playwright/test", "playwright/test"]);
 
-type FunctionNode = ESTree.ArrowFunctionExpression | ESTree.Function;
+const testcontainers = /^(?:testcontainers|@testcontainers\/.+)$/u;
 
 type Owner = "test" | "fixture";
-
-const rootName: (node: ESTree.Node) => string | undefined = (node) => {
-  if (node.type === "CallExpression") {
-    return rootName(node.callee);
-  }
-
-  if (node.type === "MemberExpression") {
-    return rootName(node.object);
-  }
-
-  if (node.type === "TaggedTemplateExpression") {
-    return rootName(node.tag);
-  }
-
-  return node.type === "Identifier" ? node.name : undefined;
-};
 
 function testApi(source: SourceCode, node: ESTree.Node): boolean {
   if (node.type === "MemberExpression") {
@@ -163,6 +152,10 @@ function inTest(source: SourceCode, node: ESTree.Node) {
     current;
     current = current.parent
   ) {
+    if (current.type === "FunctionDeclaration") {
+      return null;
+    }
+
     if (
       current.type !== "ArrowFunctionExpression" &&
       current.type !== "FunctionExpression"
@@ -178,11 +171,19 @@ function inTest(source: SourceCode, node: ESTree.Node) {
 
     const call = current.parent;
 
-    if (call.type !== "CallExpression") {
+    if (call.type === "NewExpression" && call.arguments.includes(current)) {
       continue;
     }
 
-    const name = rootName(call.callee);
+    if (call.type !== "CallExpression") {
+      return null;
+    }
+
+    if (call.callee === current) {
+      continue;
+    }
+
+    const name = testApiName(source, call.callee);
 
     const member =
       call.callee.type === "MemberExpression" &&
@@ -226,6 +227,33 @@ function initializer(source: SourceCode, node: ESTree.Node) {
   }
 
   return null;
+}
+
+function containerStart(source: SourceCode, receiver: ESTree.Node) {
+  let current: ESTree.Node | null = receiver;
+
+  for (let depth = 0; current !== null && depth < 20; depth += 1) {
+    if (current.type === "NewExpression") {
+      const binding = imported(source, current.callee);
+
+      return binding !== null && testcontainers.test(binding.module);
+    }
+
+    if (
+      current.type === "CallExpression" &&
+      current.callee.type === "MemberExpression"
+    ) {
+      current = current.callee.object;
+    } else if (current.type === "AwaitExpression") {
+      current = current.argument;
+    } else if (current.type === "Identifier") {
+      current = initializer(source, current);
+    } else {
+      return false;
+    }
+  }
+
+  return false;
 }
 
 function promisified(
@@ -302,6 +330,10 @@ const coldStart: (
 
   const { name } = callee.property;
 
+  if (name === "start" && containerStart(source, callee.object)) {
+    return true;
+  }
+
   if (callee.object.type !== "Identifier") {
     return false;
   }
@@ -310,10 +342,6 @@ const coldStart: (
 
   if (receiver === "Bun") {
     return name === "spawn" || name === "spawnSync";
-  }
-
-  if (name === "start" && receiver.endsWith("Container")) {
-    return true;
   }
 
   if (
@@ -327,18 +355,6 @@ const coldStart: (
 
   return binding !== null && startsMember(binding, name, settings.builders);
 };
-
-function functionName(node: FunctionNode) {
-  if (node.type === "FunctionDeclaration") {
-    return node.id?.name;
-  }
-
-  const { parent } = node;
-
-  return parent.type === "VariableDeclarator" && parent.id.type === "Identifier"
-    ? parent.id.name
-    : undefined;
-}
 
 export const noColdStartInTest = defineRule({
   meta: {
@@ -370,9 +386,9 @@ export const noColdStartInTest = defineRule({
         "Keep process and runtime cold starts outside test assertion budgets.",
     },
     messages: {
-      cold: "Starting a process, runtime or toolchain build inside a test body makes the 5 s test budget measure a cold start instead of the assertion, and fails under CI load. Start it once in beforeAll (or a shared fixture) and keep only the assertion in the test.",
+      cold: "Starting a process, runtime or toolchain build inside a test body makes the configured test timeout measure a cold start instead of the assertion, and fails under CI load. Start it once in beforeAll (or a shared fixture) and keep only the assertion in the test.",
       coldFixture:
-        'Starting a process, runtime or toolchain build in a test-scoped fixture spends the 5 s budget of every test that uses it on a cold start, because fixture setup counts against the test timeout. Declare the fixture with { scope: "worker" } (or "file" in Vitest) so it starts once outside the test timeout.',
+        'Starting a process, runtime or toolchain build in a test-scoped fixture spends the configured test timeout of every test that uses it on a cold start, because fixture setup counts against the test timeout. Declare the fixture with { scope: "worker" } (or "file" in Vitest) so it starts once outside the test timeout.',
       stale:
         "This file now has {{count}} cold starts; lower its no-cold-start-in-test allowlist entry for {{path}} to {{count}}, or remove the entry at 0.",
     },
@@ -387,10 +403,17 @@ export const noColdStartInTest = defineRule({
     const filename = context.physicalFilename;
     const violations: ESTree.Node[] = [];
     const fixtures = new WeakSet<ESTree.Node>();
-    const helpers = new Map<string, { cold: boolean; calls: Set<string> }>();
-    const stack: (string | undefined)[] = [];
-    const candidates: { node: ESTree.Node; name: string }[] = [];
-    const references = new Map<string, ESTree.Node>();
+    const helpers = new Map<
+      FunctionNode,
+      { cold: boolean; calls: Set<FunctionNode>; external: ESTree.Node[] }
+    >();
+    const stack: (FunctionNode | undefined)[] = [];
+    const candidates: {
+      node: ESTree.Node;
+      owner: Owner;
+      helper?: FunctionNode;
+      reference?: ESTree.Node;
+    }[] = [];
 
     function importedCold(identifier: ESTree.Node, member?: string) {
       const binding = imported(source, identifier);
@@ -419,16 +442,18 @@ export const noColdStartInTest = defineRule({
     }
 
     function enclosingHelper() {
-      return stack.findLast((name) => name !== undefined);
+      const helper = stack.findLast((entry) => entry !== undefined);
+
+      return helper && helpers.get(helper);
     }
 
     function enter(node: FunctionNode) {
-      const name = functionName(node);
+      const helper = namedFunction(node);
 
-      stack.push(name);
+      stack.push(helper);
 
-      if (name !== undefined && !helpers.has(name)) {
-        helpers.set(name, { cold: false, calls: new Set() });
+      if (helper !== undefined && !helpers.has(helper)) {
+        helpers.set(helper, { cold: false, calls: new Set(), external: [] });
       }
     }
 
@@ -436,22 +461,38 @@ export const noColdStartInTest = defineRule({
       stack.pop();
     }
 
+    function started(node: ESTree.Node) {
+      violate(node, inTest(source, node));
+
+      const helper = enclosingHelper();
+
+      if (helper) {
+        helper.cold = true;
+      }
+    }
+
+    function testBodies(node: ESTree.CallExpression) {
+      const name = testApiName(source, node.callee);
+
+      if (name !== "test" && name !== "it") {
+        return;
+      }
+
+      for (const argument of node.arguments) {
+        const helper = helperFunction(source, argument);
+
+        if (helper) {
+          candidates.push({ node: argument, owner: "test", helper });
+        }
+      }
+    }
+
     function inspect(
       node: ESTree.CallExpression | ESTree.NewExpression,
       callee: ESTree.Node,
     ) {
-      const helper = enclosingHelper();
-
       if (coldStart(source, callee, settings)) {
-        violate(node, inTest(source, node));
-
-        if (helper !== undefined) {
-          const entry = helpers.get(helper);
-
-          if (entry) {
-            entry.cold = true;
-          }
-        }
+        started(node);
 
         return;
       }
@@ -462,11 +503,13 @@ export const noColdStartInTest = defineRule({
         callee.object.type === "Identifier" &&
         callee.property.type === "Identifier"
       ) {
+        const owner = inTest(source, node);
+
         if (
-          inTest(source, node) !== null &&
+          owner !== null &&
           importedCold(callee.object, callee.property.name)
         ) {
-          violate(node, inTest(source, node));
+          violate(node, owner);
         }
 
         return;
@@ -476,16 +519,21 @@ export const noColdStartInTest = defineRule({
         return;
       }
 
-      if (!references.has(callee.name)) {
-        references.set(callee.name, callee);
+      const helper = helperFunction(source, callee);
+      const enclosing = enclosingHelper();
+
+      if (helper) {
+        enclosing?.calls.add(helper);
+      } else {
+        enclosing?.external.push(callee);
       }
 
-      if (helper !== undefined) {
-        helpers.get(helper)?.calls.add(callee.name);
-      }
+      const owner = inTest(source, node);
 
-      if (inTest(source, node) !== null) {
-        candidates.push({ node, name: callee.name });
+      if (owner !== null) {
+        candidates.push(
+          helper ? { node, owner, helper } : { node, owner, reference: callee },
+        );
       }
     }
 
@@ -497,6 +545,7 @@ export const noColdStartInTest = defineRule({
       "FunctionExpression:exit": exit,
       "ArrowFunctionExpression:exit": exit,
       CallExpression(node) {
+        testBodies(node);
         inspect(node, node.callee);
       },
       NewExpression(node) {
@@ -504,52 +553,49 @@ export const noColdStartInTest = defineRule({
       },
       TaggedTemplateExpression(node) {
         if (coldStart(source, node.tag, settings)) {
-          violate(node, inTest(source, node));
+          started(node);
         }
       },
       "Program:exit"(program) {
-        const external = new Map<string, boolean>();
+        const external = new Map<ESTree.Node, boolean>();
 
-        function cold(name: string) {
-          const helper = helpers.get(name);
-
-          if (helper) {
-            return helper.cold;
+        function externalCold(reference: ESTree.Node) {
+          if (!external.has(reference)) {
+            external.set(reference, importedCold(reference));
           }
 
-          const reference = references.get(name);
-
-          if (candidates.length === 0) {
-            return false;
-          }
-
-          if (!external.has(name)) {
-            external.set(
-              name,
-              reference !== undefined && importedCold(reference),
-            );
-          }
-
-          return external.get(name) === true;
+          return external.get(reference) === true;
         }
 
-        let changed = true;
+        if (candidates.length > 0) {
+          let changed = true;
 
-        while (changed) {
-          changed = false;
+          while (changed) {
+            changed = false;
 
-          for (const entry of helpers.values()) {
-            if (!entry.cold && [...entry.calls].some((name) => cold(name))) {
-              entry.cold = true;
+            for (const entry of helpers.values()) {
+              if (
+                !entry.cold &&
+                ([...entry.calls].some(
+                  (callee) => helpers.get(callee)?.cold === true,
+                ) ||
+                  entry.external.some((reference) => externalCold(reference)))
+              ) {
+                entry.cold = true;
 
-              changed = true;
+                changed = true;
+              }
             }
           }
         }
 
-        for (const { node, name } of candidates) {
-          if (cold(name)) {
-            violate(node, inTest(source, node));
+        for (const { node, owner, helper, reference } of candidates) {
+          const cold = helper
+            ? helpers.get(helper)?.cold === true
+            : reference !== undefined && externalCold(reference);
+
+          if (cold) {
+            violate(node, owner);
           }
         }
 
