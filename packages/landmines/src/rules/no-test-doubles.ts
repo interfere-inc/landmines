@@ -50,6 +50,16 @@ const frameworkReplacements = new Set([
   "enableAutomock",
 ]);
 
+const frameworkSources = new Set([
+  "vitest",
+  "vite-plus/test",
+  "@jest/globals",
+  "@rstest/core",
+  "effect-rstest",
+]);
+
+const frameworkNames = new Set(["vi", "vitest", "jest", "rs", "rstest"]);
+
 const replacementGlobals = new Set([
   "AbortController",
   "AbortSignal",
@@ -521,9 +531,7 @@ function namespaceImport(
         definition.type === "ImportNamespaceSpecifier" &&
         parent?.type === "ImportDeclaration" &&
         (specifier === undefined
-          ? parent.source.value === "vitest" ||
-            parent.source.value === "vite-plus/test" ||
-            parent.source.value === "@jest/globals"
+          ? frameworkSources.has(parent.source.value)
           : parent.source.value === specifier),
     );
   }
@@ -536,14 +544,14 @@ function framework(source: SourceCode, initial: ESTree.Node) {
 
   if (
     node.type === "MemberExpression" &&
-    ["vi", "vitest", "jest"].includes(String(propertyName(source, node)))
+    frameworkNames.has(String(propertyName(source, node)))
   ) {
     return namespaceImport(source, node.object);
   }
 
   const reference = destructuredReference(source, node);
 
-  if (reference && ["vi", "vitest", "jest"].includes(reference.property)) {
+  if (reference && frameworkNames.has(reference.property)) {
     return namespaceImport(source, reference.object);
   }
 
@@ -579,12 +587,14 @@ function framework(source: SourceCode, initial: ESTree.Node) {
         ((parent.source.value === "vitest" ||
           parent.source.value === "vite-plus/test") &&
           (name === "vi" || name === "vitest")) ||
-        (parent.source.value === "@jest/globals" && name === "jest")
+        (parent.source.value === "@jest/globals" && name === "jest") ||
+        (["@rstest/core", "effect-rstest"].includes(parent.source.value) &&
+          (name === "rs" || name === "rstest"))
       );
     });
   }
 
-  return ["vi", "vitest", "jest"].includes(node.name);
+  return frameworkNames.has(node.name);
 }
 
 function jestFramework(source: SourceCode, callee: ESTree.Node) {
@@ -2042,7 +2052,7 @@ export const noTestDoubles = defineRule({
       source.ast.body.some(
         (node) =>
           node.type === "ImportDeclaration" &&
-          /^(?:vitest(?:\/|$)|vite-plus\/test$|@jest\/globals$|node:test$)/u.test(
+          /^(?:vitest(?:\/|$)|vite-plus\/test$|@jest\/globals$|@rstest\/core$|effect-rstest$|node:test$)/u.test(
             node.source.value,
           ),
       );
