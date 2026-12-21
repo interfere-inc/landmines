@@ -14,6 +14,7 @@ afterAll(() => rmSync(directory, { recursive: true, force: true }));
 const linter = new Linter();
 
 const config: Linter.Config = {
+  files: ["**/*.{js,ts}"],
   languageOptions: { ecmaVersion: "latest", sourceType: "module" },
   plugins: {
     testing: {
@@ -23,8 +24,10 @@ const config: Linter.Config = {
   rules: { "testing/cold": "error" },
 };
 
-function messages(code: string) {
-  return linter.verify(code, config).map(({ messageId }) => messageId);
+function messages(code: string, filename = "fixture.js") {
+  return linter
+    .verify(code, config, { filename })
+    .map(({ messageId }) => messageId);
 }
 
 test.each([
@@ -71,6 +74,32 @@ test.each([
   'async function load() { return import("./a.js"); } export const loaded = load;',
 ])("allows warm, hook and non-test imports: %s", (code) => {
   expect(messages(code)).toStrictEqual([]);
+});
+
+test.each([
+  'router.beforeEach(async () => { await import("./auth.js"); });',
+  'router.afterEach(async () => { await import("./auth.js"); });',
+  'router.beforeAll(async () => { await import("./auth.js"); });',
+  'api.extend(async () => { await import("./auth.js"); });',
+])("allows a hook name on a non-test object in production: %s", (code) => {
+  expect(messages(code, "src/router.ts")).toStrictEqual([]);
+});
+
+test.each([
+  [
+    "src/router.ts",
+    'test.beforeEach(async () => { await import("./a.js"); });',
+  ],
+  [
+    "src/page.test.ts",
+    'base.extend("page", async () => { await import("./a.js"); });',
+  ],
+  [
+    "e2e/fixtures.ts",
+    'base.extend("page", async () => { await import("./a.js"); });',
+  ],
+])("reports a test API or test support hook in %s: %s", (filename, code) => {
+  expect(messages(code, filename)).toStrictEqual(["coldHook"]);
 });
 
 test("enforces the exact allowlisted count", () => {
