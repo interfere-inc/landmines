@@ -3,6 +3,7 @@ import type { ESTree, Scope, SourceCode, Variable } from "@oxlint/plugins";
 import { z } from "zod";
 
 import { allowlistProperties, reportAllowed } from "../lib/allowlist.ts";
+import { projectSegments } from "../lib/project-path.ts";
 
 const appFactory = z.object({
   name: z.string().min(1),
@@ -2137,7 +2138,7 @@ export const noTestDoubles = defineRule({
 
     const testCode =
       /(?:^|\/)(?:__tests__|tests?|testing|test-utils)(?:\/|$)|(?:^|[/.])(?:test|spec|fixture|mock|setup|commands)(?:\.[^/]*)?$/u.test(
-        context.filename.replaceAll("\\", "/"),
+        projectSegments(context.filename).join("/"),
       ) ||
       source.ast.body.some(
         (node) =>

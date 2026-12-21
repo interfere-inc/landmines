@@ -109,11 +109,24 @@ replace the default callee names (`act`, `waitFor`, `then`, `catch`, `finally`,
 }
 ```
 
+`no-flake-masking` finds tests, `defineConfig` and Playwright's `test` through
+import aliases (`it as check`, `defineConfig as config`) and namespace members,
+and reads an options object or callback bound to a `const`. Test APIs count when
+they are globals or imported from `vitest`, `@jest/globals`, `@playwright/test`
+or `bun:test`, or when `test` is imported from a Playwright fixtures module; a
+`describe` or `it` imported from another local module is left alone.
+
 `no-unsignaled-poll` and `no-shared-signal` check loops and signals in
 `*.test.*`, `*.spec.*`, `*.e2e.*`, `*.fixture.*` and `*.test-utils.*` files and
 in `test`, `tests`, `__tests__` and `e2e` directories, so production retry
 loops and process-wide shutdown controllers stay allowed. A clock read behind a
 helper imported from another file is not followed.
+
+Directory names are only read below the project root: the nearest folder above
+the file holding `.git`, or else `package.json`. A checkout under a folder named
+`test`, `tests`, `__tests__` or `e2e` is checked like any other. The same holds
+for `no-silent-catch` and the file, line and export counts, which skip test and
+generated directories.
 
 `no-fixed-sleep` counts an awaited helper as a sleep when it returns one, or is
 `async` and awaits one as a statement of its own body, including a
