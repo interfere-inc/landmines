@@ -12,11 +12,11 @@ export const colocatedTests = defineRule({
     schema: [],
     docs: {
       description:
-        "Keep module tests beside their implementation or in its local test/ directory.",
+        "Keep unit tests beside their implementation; its local test/ directory holds only end-to-end, integration and Worker runtime suites.",
     },
     messages: {
       detached:
-        "This test has an implementation owner in {{owner}}. Move it beside that implementation or into its local test/ directory, including any test-specific fixtures and snapshots.",
+        "This test has an implementation owner in {{owner}}. Move it beside that implementation, including any test-specific fixtures and snapshots. Only an end-to-end, integration or Worker runtime suite belongs in its local test/ directory instead.",
     },
   },
   create(context) {
