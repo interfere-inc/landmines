@@ -148,10 +148,7 @@ function unwrap(node: ESTree.Node) {
   return current;
 }
 
-function resolveValue(
-  source: SourceCode,
-  node: ESTree.Node | undefined,
-) {
+function resolveValue(source: SourceCode, node: ESTree.Node | undefined) {
   let current: ESTree.Node | undefined = node && unwrap(node);
 
   for (let depth = 0; current?.type === "Identifier" && depth < 5; depth++) {

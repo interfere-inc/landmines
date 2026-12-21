@@ -122,6 +122,12 @@ in `test`, `tests`, `__tests__` and `e2e` directories, so production retry
 loops and process-wide shutdown controllers stay allowed. A clock read behind a
 helper imported from another file is not followed.
 
+Directory names are only read below the project root: the nearest folder above
+the file holding `.git`, or else `package.json`. A checkout under a folder named
+`test`, `tests`, `__tests__` or `e2e` is checked like any other. The same holds
+for `no-silent-catch` and the file, line and export counts, which skip test and
+generated directories.
+
 `no-fixed-sleep` counts an awaited helper as a sleep when it returns one, or is
 `async` and awaits one as a statement of its own body, including a
 `Promise.withResolvers()` promise resolved by `setTimeout`. Helpers imported
