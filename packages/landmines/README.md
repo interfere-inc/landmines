@@ -171,6 +171,13 @@ not follow package or alias imports, deeper imports, calls through `this` or
 other objects, or a Worker that runs in a separate runtime (Miniflare,
 Wrangler) and is reached over `fetch`, so those cold imports go unreported.
 
+`no-test-doubles` also reports, in test code, an object literal cast with `as`,
+`satisfies` or `<T>` to a Workers runtime type (`Env`, `ExecutionContext`,
+`DurableObjectState`, `DurableObjectStorage`, `KVNamespace`, `D1Database`,
+`R2Bucket`, `Queue`, `WorkflowStep`, `WorkflowEvent`, `Fetcher`,
+`DurableObjectNamespace`) and a class that `implements` one of them. Use `env`
+from `cloudflare:workers` and the helpers in `cloudflare:test` instead.
+
 `no-test-doubles` recognises bindings passed to Hono apps built with `new Hono()`
 or `new OpenAPIHono()`. Pass `appFactories` to name your own app factories:
 

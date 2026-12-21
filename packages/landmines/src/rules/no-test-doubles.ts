@@ -187,6 +187,45 @@ const nestedReplacements = new Map<string, ReadonlySet<string>>([
   ["navigator.userAgentData", new Set(["getHighEntropyValues", "toJSON"])],
 ]);
 
+const workersTypes = new Set([
+  "Env",
+  "ExecutionContext",
+  "DurableObjectState",
+  "DurableObjectStorage",
+  "KVNamespace",
+  "D1Database",
+  "R2Bucket",
+  "Queue",
+  "WorkflowStep",
+  "WorkflowEvent",
+  "Fetcher",
+  "DurableObjectNamespace",
+]);
+
+function workersType(node: ESTree.Node) {
+  return (
+    node.type === "TSTypeReference" &&
+    node.typeName.type === "Identifier" &&
+    workersTypes.has(node.typeName.name)
+  );
+}
+
+function castObject(initial: ESTree.Node) {
+  let node = initial;
+
+  while (
+    node.type === "TSAsExpression" ||
+    node.type === "TSSatisfiesExpression" ||
+    node.type === "TSTypeAssertion" ||
+    node.type === "TSNonNullExpression" ||
+    node.type === "ParenthesizedExpression"
+  ) {
+    node = node.expression;
+  }
+
+  return node.type === "ObjectExpression" ? node : null;
+}
+
 function propertyName(source: SourceCode, node: ESTree.Node) {
   if (node.type !== "MemberExpression") {
     return null;
@@ -2116,10 +2155,53 @@ export const noTestDoubles = defineRule({
     const violations: ESTree.Node[] = [];
     const reportedBindings = new Set<ESTree.Node>();
 
+    const castBinding = (
+      node:
+        | ESTree.TSAsExpression
+        | ESTree.TSSatisfiesExpression
+        | ESTree.TSTypeAssertion,
+    ) => {
+      const object = castObject(node.expression);
+
+      if (
+        testCode &&
+        object !== null &&
+        workersType(node.typeAnnotation) &&
+        !object.properties.some(
+          (property) =>
+            property.type === "SpreadElement" &&
+            workerBinding(source, property.argument),
+        ) &&
+        !reportedBindings.has(object)
+      ) {
+        reportedBindings.add(object);
+
+        violations.push(node);
+      }
+    };
+
+    const implementsBinding = (node: ESTree.Class) => {
+      if (
+        testCode &&
+        (node.implements ?? []).some(
+          ({ expression }) =>
+            expression.type === "Identifier" &&
+            workersTypes.has(expression.name),
+        )
+      ) {
+        violations.push(node);
+      }
+    };
+
     const savedMembers: ESTree.VariableDeclarator[] = [];
     const assignments: ESTree.AssignmentExpression[] = [];
 
     return {
+      TSAsExpression: castBinding,
+      TSSatisfiesExpression: castBinding,
+      TSTypeAssertion: castBinding,
+      ClassDeclaration: implementsBinding,
+      ClassExpression: implementsBinding,
       VariableDeclarator(node) {
         if (
           testCode &&
