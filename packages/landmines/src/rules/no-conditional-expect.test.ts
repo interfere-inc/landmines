@@ -28,6 +28,13 @@ const invalid = [
   "test('x', () => { try { work(); } catch { expect(value).toBe(1); } });",
   "test.for([true])('x', flag => { function fake() { if (flag) expect(value).toBe(1); } });",
   "test('x', () => { if (ready) { const fake = () => expect(value).toBe(1); } });",
+  "it('rejects', () => op().catch((e) => expect(e.message).toBe('x')));",
+  "it('rejects', async () => { await op().catch(function (e) { expect(e).toBeDefined(); }); });",
+  "it('rejects', () => op().then(work, (e) => expect(e.message).toBe('x')));",
+  "test('x', () => { if (!ready) return; expect(result).toBe(1); });",
+  "test('x', () => { if (!ready) { return; } expect(result).toBe(1); });",
+  "test('x', () => { if (ready) work(); else return; expect(result).toBe(1); });",
+  "test('x', () => { const fake = () => { if (!ready) return; expect(value).toBe(1); }; });",
 ];
 
 const valid = [
@@ -41,6 +48,13 @@ const valid = [
   "test('x', () => { if (expect(value).toBe(1)) work(); });",
   "test('x', () => { expect(value).toBe(1) && work(); });",
   "test('x', () => { try { expect(value).toBe(1); } catch { work(); } });",
+  "test('x', async () => { await expect(op()).rejects.toThrow('x'); });",
+  "test('x', () => op().then((value) => expect(value).toBe(1)));",
+  "test('x', () => op().catch(handle).finally(() => expect(value).toBe(1)));",
+  "test('x', () => { const fake = () => { if (done) return; work(); }; expect(value).toBe(1); });",
+  "test('x', () => { for (const item of items) { if (!item) continue; } expect(value).toBe(1); });",
+  "test('x', () => { if (!ready) throw new Error('not ready'); expect(value).toBe(1); });",
+  "test('x', () => { expect(value).toBe(1); if (done) return; });",
 ];
 
 test.each(

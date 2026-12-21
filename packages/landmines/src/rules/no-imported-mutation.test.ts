@@ -42,6 +42,9 @@ test.each([
   'import { counters } from "./state"; counters.total++;',
   'import { counters } from "./state"; --counters.total;',
   'import * as state from "./state"; state.counters.total--;',
+  'import { counter } from "./counter"; test("x", () => { counter.count++; });',
+  'import { counter } from "./counter"; counter.count--;',
+  'import counter from "./counter"; ++counter.nested.count;',
 ])("reports an assignment to an imported binding's property: %s", (code) => {
   expect(messages(code)).toStrictEqual(["mutation"]);
 });
@@ -55,6 +58,8 @@ test.each([
   'import { env } from "cloudflare:workers"; Reflect.defineProperty(env, "FLAGS", { value: 1 });',
   'import * as request from "./request"; Object.assign(request.deadline, { milliseconds: 50 });',
   'import { env } from "cloudflare:workers"; delete env.DEPLOY_ENV;',
+  'import { counter } from "./counter"; delete counter.count;',
+  'import * as state from "./state"; test("x", () => { delete state.counter["count"]; });',
   'import { env } from "cloudflare:workers"; afterEach(() => Object.assign(env, original));',
 ])("reports a call that mutates an imported binding: %s", (code) => {
   expect(messages(code)).toStrictEqual(["mutation"]);
@@ -67,6 +72,8 @@ test.each([
   'import { env } from "cloudflare:workers"; Reflect.get(env, "DEPLOY_ENV"); Object.keys(env);',
   'import { env } from "cloudflare:workers"; const copy = { ...env }; delete copy.DEPLOY_ENV;',
   'import { withEnv } from "cloudflare:workers"; withEnv({ DEPLOY_ENV: "production" }, () => 1);',
+  'import { counter } from "./counter"; let count = counter.count; count++;',
+  'import { counter } from "./counter"; const copy = { ...counter }; copy.count--; delete copy.count;',
 ])("allows copies, reads and scoped overrides: %s", (code) => {
   expect(messages(code)).toStrictEqual([]);
 });

@@ -1234,6 +1234,66 @@ test.each(lintBatch(bunObservation, false, "testing"))(
   },
 );
 
+const fakeWorkersBindings = [
+  'worker.fetch(request, { CACHE: { get: async () => "x" } } as unknown as Env, {} as ExecutionContext);',
+  "new Counter({ storage: { get: async () => 1 } } as unknown as DurableObjectState, env);",
+  "const step = { do: async (_name: string, fn: () => unknown) => fn() } as unknown as WorkflowStep;",
+  "workflow.run({ payload: {} } as WorkflowEvent<unknown>, step);",
+  "const context = {} as ExecutionContext;",
+  "const context = <ExecutionContext>{ waitUntil() {} };",
+  "const cache = { get: async () => null } satisfies Partial<KVNamespace> as KVNamespace;",
+  "const db = ({ prepare: () => statement }) as D1Database;",
+  "const bucket = { get: async () => null }! as R2Bucket;",
+  "const storage = { get: async () => 1 } as unknown as DurableObjectStorage;",
+  "const service = { fetch: async () => new Response() } satisfies Fetcher;",
+  "const namespace = { idFromName: () => id } as unknown as DurableObjectNamespace;",
+  "class FakeQueue implements Queue { async send() {} }",
+  "const FakeKv = class implements KVNamespace {};",
+  "class FakeContext implements Partial<ExecutionContext>, ExecutionContext {}",
+];
+
+test.each(
+  lintBatch(fakeWorkersBindings, false, "testing", undefined, "worker.test.ts"),
+)("rejects a hand-built Workers binding in a test: %s", (_code, result) => {
+  expect(result.status).toBe(1);
+  expect(result.output).toContain("Do not replace");
+});
+
+const realWorkersBindings = [
+  'import { env } from "cloudflare:workers"; worker.fetch(request, { ...env } as Env, context);',
+  'import { env } from "cloudflare:workers"; const bindings = { ...env, TOKEN: "token" } as unknown as Env;',
+  'import { createExecutionContext } from "cloudflare:test"; const context = createExecutionContext() as ExecutionContext;',
+  "const context = existing as unknown as ExecutionContext;",
+  "const options = { retries: 1 } as QueueOptions;",
+  "const queue = { items: [] } as unknown as Cloudflare.Queue;",
+  "class Counter implements Disposable { [Symbol.dispose]() {} }",
+  "class Jobs extends Queue {}",
+];
+
+test.each(
+  lintBatch(realWorkersBindings, false, "testing", undefined, "worker.test.ts"),
+)(
+  "accepts real or unrelated Workers bindings in a test: %s",
+  (_code, result) => {
+    expect(result.status).toBe(0);
+  },
+);
+
+test.each(
+  lintBatch(
+    [
+      "export const context = {} as ExecutionContext;",
+      "export class MemoryQueue implements Queue { async send() {} }",
+    ],
+    false,
+    "testing",
+    undefined,
+    "worker.ts",
+  ),
+)("ignores Workers casts outside test code: %s", (_code, result) => {
+  expect(result.status).toBe(0);
+});
+
 const allowPath = "src/legacy/api.test.ts";
 
 const replacementMessage = "Do not replace test dependency behavior";
