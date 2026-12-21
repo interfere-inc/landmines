@@ -163,6 +163,7 @@ test.each([
   'const root = resolve(import.meta.dirname, "../../.."); export const all = (file) => readFileSync(resolve(root, file));',
   'mkdtempSync(resolve(import.meta.dirname, "../../../.tmp-"));',
   'execFileSync("git", ["grep", "-l", "needle", "--", "src"]);',
+  'new URL("file:///tmp/%E0%A4%A");',
 ])("allows own, unresolvable and write paths: %s", (code) => {
   expect(lint(code)).toStrictEqual([]);
 });
