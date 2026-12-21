@@ -27,6 +27,7 @@ import { noSilentCatch } from "./rules/no-silent-catch.ts";
 import { noStaleRenderAssertion } from "./rules/no-stale-render-assertion.ts";
 import { noStylingClassAssertion } from "./rules/no-styling-class-assertion.ts";
 import { noTestDoubles } from "./rules/no-test-doubles.ts";
+import { noUnisolatedExitControls } from "./rules/no-unisolated-exit-controls.ts";
 import { noUnsignaledPoll } from "./rules/no-unsignaled-poll.ts";
 import { packageExports } from "./rules/package-exports.ts";
 import { packageScriptsRule } from "./rules/package-scripts.ts";
@@ -65,6 +66,7 @@ const plugin = definePlugin({
     "no-stale-render-assertion": noStaleRenderAssertion,
     "no-styling-class-assertion": noStylingClassAssertion,
     "no-test-doubles": noTestDoubles,
+    "no-unisolated-exit-controls": noUnisolatedExitControls,
     "no-unsignaled-poll": noUnsignaledPoll,
     "package-exports": packageExports,
     "package-scripts": packageScriptsRule,
