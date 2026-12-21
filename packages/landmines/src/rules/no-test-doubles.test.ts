@@ -1,7 +1,80 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "vitest";
+import { afterAll, expect, test } from "vitest";
 
-import { lint, lintBatch } from "./rule.test-utils";
+import { lint, lintBatch, ruleConfiguration } from "./rule.test-utils";
+
+const allowDirectory = mkdtempSync(join(tmpdir(), "no-test-doubles-allow-"));
+
+afterAll(() => rmSync(allowDirectory, { recursive: true, force: true }));
+
+test("reports every double when vi is imported from vite-plus/test", () => {
+  const result = lint(
+    [
+      'import { expect, it, vi } from "vite-plus/test";',
+      "",
+      'import { helper } from "@/util";',
+      "",
+      'vi.mock("@/util", () => ({ helper: 2 }));',
+      'const fetchStub = vi.fn(async () => new Response("{}"));',
+      'vi.stubGlobal("fetch", fetchStub);',
+      "",
+      'it("reads helper", () => {',
+      "  expect(helper).toBe(2);",
+      "});",
+    ].join("\n"),
+    false,
+    "testing",
+    undefined,
+    "money.test.ts",
+  );
+
+  expect(result.status).toBe(1);
+  expect(
+    result.output.match(/Do not replace test dependency behavior/gu),
+  ).toHaveLength(3);
+});
+
+const vitePlusReplacements = [
+  'import { vi as tools } from "vite-plus/test"; tools.fn(() => 1);',
+  'import { vitest } from "vite-plus/test"; vitest.stubGlobal("fetch", fetcher);',
+  'import * as testing from "vite-plus/test"; testing.vi.mock("client");',
+  'import * as testing from "vite-plus/test"; const { vi: tools } = testing; tools.mock("client");',
+];
+
+test.each(lintBatch(vitePlusReplacements, false, "testing"))(
+  "rejects doubles from vite-plus/test bindings: %s",
+  (_code, result) => {
+    expect(result.status).toBe(1);
+  },
+);
+
+test.each(
+  lintBatch(
+    [
+      'import { vi } from "vite-plus/test"; const observer = vi.fn();',
+      'import { vi } from "vite-plus"; vi.mock("client");',
+    ],
+    false,
+    "testing",
+  ),
+)("accepts observers and unrelated vite-plus bindings: %s", (_code, result) => {
+  expect(result.status).toBe(0);
+});
+
+test("treats a vite-plus/test import as test code", () => {
+  const result = lint(
+    'import { expect } from "vite-plus/test"; globalThis.fetch = replacement;',
+    false,
+    "testing",
+    undefined,
+    "support.ts",
+  );
+
+  expect(result.status).toBe(1);
+});
 
 const behaviorReplacements = [
   'import { env, withEnv } from "cloudflare:workers"; withEnv({ ...env, TOKEN: { get: async () => "key" } }, run);',
@@ -206,6 +279,12 @@ const behaviorReplacements = [
   'import * as tools from "vitest"; tools.vi.stubGlobal("fetch", request);',
   'import * as tools from "@jest/globals"; tools.jest.fn(() => 42);',
   'import { jest as tools } from "@jest/globals"; tools.fn(() => 42);',
+  'import { rs } from "@rstest/core"; rs.fn(() => 42);',
+  'import { rstest as tools } from "@rstest/core"; tools.mock("client");',
+  'import { rs as mocker } from "effect-rstest"; mocker.stubGlobal("fetch", request);',
+  'import * as api from "@rstest/core"; api.rs.doMock("client", () => ({}));',
+  'rs.mock("client");',
+  "rstest.fn(() => 42);",
   'vi.mock("client", () => ({ send: () => true }));',
   'vi.mock("client");',
   'vi.doMock("client", () => ({ send: () => true }));',
@@ -423,6 +502,11 @@ const realImplementations = [
   'function run(Reflect) { Reflect.set(globalThis, "fetch", request); }',
   "Object.assign(globalThis, { testSetting: true });",
   'import { http, HttpResponse } from "msw"; http.get("/api", () => HttpResponse.json({ ok: true }));',
+  'import { rs } from "@rstest/core"; rs.mock("client", { spy: true });',
+  'import { rstest as observe } from "effect-rstest"; observe.fn();',
+  "const rs = { fn: callback => callback }; rs.fn(() => 42);",
+  'function run(rstest) { rstest.stubGlobal("fetch", request); }',
+  'import { rs } from "./helpers"; rs.mock("client");',
 ];
 
 test.each(lintBatch(realImplementations, false, "testing"))(
@@ -443,7 +527,7 @@ test.each(["../../../../.oxlintrc.jsonc"])(
     );
 
     expect(result.status).toBe(1);
-    expect(result.output).toContain("landmines-testing(no-test-doubles)");
+    expect(result.output).toContain("landmines(no-test-doubles)");
   },
 );
 
@@ -468,6 +552,8 @@ test.each([
   ["browser.ts", 'import { vi } from "vitest";'],
   ["browser.ts", 'import { test } from "node:test";'],
   ["browser.ts", 'import { test } from "bun:test";'],
+  ["browser.ts", 'import { test } from "@rstest/core";'],
+  ["browser.ts", 'import { it } from "effect-rstest";'],
 ])("rejects replacements in test context %s %s", (filename, imports) => {
   expect(
     lint(
@@ -859,6 +945,28 @@ test.each(lintBatch(rawHonoResponses, false, "testing"))(
   },
 );
 
+const factoryApp =
+  'import { createApp } from "@acme/http"; const app = createApp()({service:"gateway"}); app.request("/", {}, {QUEUE: {send: async () => {}}});';
+
+test("detects handwritten bindings passed to a configured app factory", () => {
+  const directory = mkdtempSync(join(tmpdir(), "no-test-doubles-factory-"));
+
+  try {
+    const configuration = ruleConfiguration(
+      directory,
+      "testing/no-test-doubles",
+      {
+        appFactories: [{ name: "createApp", from: "@acme/http" }],
+      },
+    );
+
+    expect(lint(factoryApp, false, "testing", configuration).status).toBe(1);
+    expect(lint(factoryApp, false, "testing").status).toBe(0);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 const realHonoBindings = [
   'import { Hono } from "another-router"; new Hono().request("/", {}, {API: {get: () => null}});',
   'import { Hono } from "hono"; function run(Hono) { new Hono().request("/", {}, {API: {get: () => null}}); }',
@@ -1125,3 +1233,146 @@ test.each(lintBatch(bunObservation, false, "testing"))(
     expect(result.status).toBe(0);
   },
 );
+
+const allowPath = "src/legacy/api.test.ts";
+
+const replacementMessage = "Do not replace test dependency behavior";
+
+const staleMessage = `lower its no-test-doubles allowlist entry for ${allowPath}`;
+
+const twoDoubles = [
+  'vi.mock("client");',
+  'vi.stubGlobal("fetch", fetcher);',
+].join("\n");
+
+const allowConfiguration = (count: number) =>
+  ruleConfiguration(allowDirectory, "testing/no-test-doubles", {
+    allow: { [allowPath]: count },
+  });
+
+const occurrences = (output: string, text: string) =>
+  output.split(text).length - 1;
+
+test("accepts exactly the allowed number of test doubles", () => {
+  const result = lint(
+    twoDoubles,
+    false,
+    "testing",
+    allowConfiguration(2),
+    allowPath,
+  );
+
+  expect(result.status).toBe(0);
+  expect(result.output).not.toContain(staleMessage);
+});
+
+test("reports every double beyond the allowed number", () => {
+  const result = lint(
+    `${twoDoubles}\nvi.stubGlobal("localStorage", storage);`,
+    false,
+    "testing",
+    allowConfiguration(2),
+    allowPath,
+  );
+
+  expect(result.status).toBe(1);
+  expect(occurrences(result.output, replacementMessage)).toBe(3);
+});
+
+test("asks to lower an allowance that is larger than the count", () => {
+  const result = lint(
+    'vi.mock("client");',
+    false,
+    "testing",
+    allowConfiguration(2),
+    allowPath,
+  );
+
+  expect(result.status).toBe(1);
+  expect(result.output).toContain(staleMessage);
+  expect(result.output).toContain("to 1, or remove the entry at 0");
+  expect(result.output).not.toContain(replacementMessage);
+});
+
+test("asks to remove an allowance for a file without doubles", () => {
+  const result = lint(
+    "expect(1).toBe(1);",
+    false,
+    "testing",
+    allowConfiguration(1),
+    allowPath,
+  );
+
+  expect(result.status).toBe(1);
+  expect(result.output).toContain(staleMessage);
+  expect(result.output).toContain("to 0, or remove the entry at 0");
+  expect(result.output).not.toContain(replacementMessage);
+});
+
+test("still rejects test doubles in files outside the allowlist", () => {
+  const result = lint(
+    twoDoubles,
+    false,
+    "testing",
+    allowConfiguration(2),
+    "src/other/api.test.ts",
+  );
+
+  expect(result.status).toBe(1);
+  expect(occurrences(result.output, replacementMessage)).toBe(2);
+});
+
+const bindingsApp =
+  'import { createApp } from "@acme/http"; const app = createApp()({service:"gateway"}); app.request("/", {}, {QUEUE: {send: async () => {}}});';
+
+test("combines the allowlist with configured app factories", () => {
+  const configuration = ruleConfiguration(
+    allowDirectory,
+    "testing/no-test-doubles",
+    {
+      appFactories: [{ name: "createApp", from: "@acme/http" }],
+      allow: { [allowPath]: 1 },
+    },
+  );
+
+  expect(
+    lint(bindingsApp, false, "testing", configuration, allowPath).status,
+  ).toBe(0);
+
+  expect(
+    lint(bindingsApp, false, "testing", configuration, "src/other/api.test.ts")
+      .status,
+  ).toBe(1);
+});
+
+test("counts a saved and restored method replacement toward the allowance", () => {
+  const code =
+    "const original = router.navigate; router.navigate = () => false; router.navigate = original;";
+
+  expect(
+    lint(code, false, "testing", allowConfiguration(1), allowPath).status,
+  ).toBe(0);
+
+  const result = lint(code, false, "testing", allowConfiguration(2), allowPath);
+
+  expect(result.status).toBe(1);
+  expect(result.output).toContain(staleMessage);
+  expect(result.output).toContain("to 1, or remove the entry at 0");
+});
+
+test("counts doubles found by different handlers once each", () => {
+  const code = [
+    'vi.stubGlobal("fetch", fetcher);',
+    "globalThis.fetch = async () => new Response();",
+    "delete globalThis.localStorage;",
+    'import { env } from "cloudflare:workers"; use({ ...env, TOKEN: { get: async () => "key" } });',
+  ].join("\n");
+
+  expect(
+    lint(code, false, "testing", allowConfiguration(4), allowPath).status,
+  ).toBe(0);
+
+  const result = lint(code, false, "testing", allowConfiguration(3), allowPath);
+
+  expect(occurrences(result.output, replacementMessage)).toBe(4);
+});

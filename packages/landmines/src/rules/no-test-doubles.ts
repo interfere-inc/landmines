@@ -1,5 +1,19 @@
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree, Scope, SourceCode, Variable } from "@oxlint/plugins";
+import { z } from "zod";
+
+import { allowlistProperties, reportAllowed } from "../lib/allowlist.ts";
+
+const appFactory = z.object({
+  name: z.string().min(1),
+  from: z.string().min(1),
+});
+
+type AppFactory = z.infer<typeof appFactory>;
+
+const noTestDoublesOptions = z
+  .tuple([z.object({ appFactories: z.array(appFactory).optional() })])
+  .or(z.tuple([]));
 
 const replacements = new Set([
   "mockImplementation",
@@ -36,6 +50,16 @@ const frameworkReplacements = new Set([
   "replaceProperty",
   "enableAutomock",
 ]);
+
+const frameworkSources = new Set([
+  "vitest",
+  "vite-plus/test",
+  "@jest/globals",
+  "@rstest/core",
+  "effect-rstest",
+]);
+
+const frameworkNames = new Set(["vi", "vitest", "jest", "rs", "rstest"]);
 
 const replacementGlobals = new Set([
   "AbortController",
@@ -508,8 +532,7 @@ function namespaceImport(
         definition.type === "ImportNamespaceSpecifier" &&
         parent?.type === "ImportDeclaration" &&
         (specifier === undefined
-          ? parent.source.value === "vitest" ||
-            parent.source.value === "@jest/globals"
+          ? frameworkSources.has(parent.source.value)
           : parent.source.value === specifier),
     );
   }
@@ -564,14 +587,14 @@ function framework(source: SourceCode, initial: ESTree.Node) {
 
   if (
     node.type === "MemberExpression" &&
-    ["vi", "vitest", "jest"].includes(String(propertyName(source, node)))
+    frameworkNames.has(String(propertyName(source, node)))
   ) {
     return namespaceImport(source, node.object);
   }
 
   const reference = destructuredReference(source, node);
 
-  if (reference && ["vi", "vitest", "jest"].includes(reference.property)) {
+  if (reference && frameworkNames.has(reference.property)) {
     return namespaceImport(source, reference.object);
   }
 
@@ -604,14 +627,17 @@ function framework(source: SourceCode, initial: ESTree.Node) {
           : definition.imported.value;
 
       return (
-        (parent.source.value === "vitest" &&
+        ((parent.source.value === "vitest" ||
+          parent.source.value === "vite-plus/test") &&
           (name === "vi" || name === "vitest")) ||
-        (parent.source.value === "@jest/globals" && name === "jest")
+        (parent.source.value === "@jest/globals" && name === "jest") ||
+        (["@rstest/core", "effect-rstest"].includes(parent.source.value) &&
+          (name === "rs" || name === "rstest"))
       );
     });
   }
 
-  return ["vi", "vitest", "jest"].includes(node.name);
+  return frameworkNames.has(node.name);
 }
 
 function jestFramework(source: SourceCode, callee: ESTree.Node) {
@@ -1549,6 +1575,7 @@ function honoReceiver(
   source: SourceCode,
   initial: ESTree.Node,
   filename: string,
+  factories: readonly AppFactory[],
 ) {
   const pending = [initial];
   const seen = new Set<ESTree.Node>();
@@ -1582,6 +1609,14 @@ function honoReceiver(
 
       if (node.type === "CallExpression") {
         const { callee } = invokedFunction(source, node);
+
+        if (
+          factories.some(({ name, from }) =>
+            cloudflareImport(source, callee, name, from),
+          )
+        ) {
+          return true;
+        }
 
         if (callee.type === "CallExpression") {
           pending.push(callee);
@@ -2024,7 +2059,27 @@ function rawServiceBindings(source: SourceCode, initial: ESTree.Node) {
 export const noTestDoubles = defineRule({
   meta: {
     type: "problem",
-    schema: [],
+    schema: [
+      {
+        type: "object",
+        properties: {
+          ...allowlistProperties,
+          appFactories: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                name: { type: "string", minLength: 1 },
+                from: { type: "string", minLength: 1 },
+              },
+              required: ["name", "from"],
+              additionalProperties: false,
+            },
+          },
+        },
+        additionalProperties: false,
+      },
+    ],
     docs: {
       description:
         "Keep real implementations in tests; intercept network requests with MSW and allow observation-only spies.",
@@ -2032,10 +2087,14 @@ export const noTestDoubles = defineRule({
     messages: {
       replacement:
         "Do not replace test dependency behavior. Use the real implementation and MSW for network responses; spies must only observe.",
+      stale:
+        "This file now has {{count}} test doubles; lower its no-test-doubles allowlist entry for {{path}} in .oxlintrc.jsonc to {{count}}, or remove the entry at 0.",
     },
   },
   create(context) {
     const source = context.sourceCode;
+    const [settings] = noTestDoublesOptions.parse(context.options);
+    const appFactories = settings?.appFactories ?? [];
 
     const testCode =
       /(?:^|\/)(?:__tests__|tests?|testing|test-utils)(?:\/|$)|(?:^|[/.])(?:test|spec|fixture|mock|setup|commands)(?:\.[^/]*)?$/u.test(
@@ -2044,7 +2103,7 @@ export const noTestDoubles = defineRule({
       source.ast.body.some(
         (node) =>
           node.type === "ImportDeclaration" &&
-          /^(?:vitest(?:\/|$)|@jest\/globals$|node:test$|bun:test$)/u.test(
+          /^(?:vitest(?:\/|$)|vite-plus\/test$|@jest\/globals$|@rstest\/core$|effect-rstest$|node:test$|bun:test$)/u.test(
             node.source.value,
           ),
       );
@@ -2054,6 +2113,7 @@ export const noTestDoubles = defineRule({
         context.filename.replaceAll("\\", "/"),
       );
 
+    const violations: ESTree.Node[] = [];
     const reportedBindings = new Set<ESTree.Node>();
 
     const savedMembers: ESTree.VariableDeclarator[] = [];
@@ -2081,11 +2141,11 @@ export const noTestDoubles = defineRule({
           ) {
             reportedBindings.add(implementation);
 
-            context.report({ node: node.init, messageId: "replacement" });
+            violations.push(node.init);
           }
         }
       },
-      "Program:exit"() {
+      "Program:exit"(program) {
         for (const assignment of assignments) {
           const replacement = resolvedConstant(source, assignment.right);
 
@@ -2138,9 +2198,11 @@ export const noTestDoubles = defineRule({
           });
 
           if (saved) {
-            context.report({ node: assignment, messageId: "replacement" });
+            violations.push(assignment);
           }
         }
+
+        reportAllowed(context, program, violations, "replacement");
       },
       NewExpression(node) {
         if (!testCode || !knockConstructor(source, node.callee)) {
@@ -2166,7 +2228,7 @@ export const noTestDoubles = defineRule({
             if (!reportedBindings.has(implementation)) {
               reportedBindings.add(implementation);
 
-              context.report({ node: transport, messageId: "replacement" });
+              violations.push(transport);
             }
 
             break;
@@ -2197,7 +2259,7 @@ export const noTestDoubles = defineRule({
         ) {
           reportedBindings.add(node);
 
-          context.report({ node, messageId: "replacement" });
+          violations.push(node);
         }
       },
       Property(node) {
@@ -2214,7 +2276,7 @@ export const noTestDoubles = defineRule({
           (key === "outboundService" && rawResponse(source, node.value)) ||
           (key === "serviceBindings" && rawServiceBindings(source, node.value))
         ) {
-          context.report({ node, messageId: "replacement" });
+          violations.push(node);
         }
       },
       CallExpression(node) {
@@ -2225,13 +2287,13 @@ export const noTestDoubles = defineRule({
           callee.type === "MemberExpression" &&
           propertyName(source, callee) === "request" &&
           args[2] &&
-          honoReceiver(source, callee.object, context.filename)
+          honoReceiver(source, callee.object, context.filename, appFactories)
         ) {
           for (const binding of handwrittenBindings(source, args[2])) {
             if (!reportedBindings.has(binding)) {
               reportedBindings.add(binding);
 
-              context.report({ node: binding, messageId: "replacement" });
+              violations.push(binding);
             }
           }
         }
@@ -2244,13 +2306,13 @@ export const noTestDoubles = defineRule({
           args[0] &&
           staticRouteResponse(source, args[0])
         ) {
-          context.report({ node, messageId: "replacement" });
+          violations.push(node);
         }
 
         const replacement = replacementMethod(source, callee);
 
         if (tauriMockImport(source, callee)) {
-          context.report({ node, messageId: "replacement" });
+          violations.push(node);
         }
 
         if (
@@ -2272,7 +2334,7 @@ export const noTestDoubles = defineRule({
                 unshadowed(source, args[0])
               )))
         ) {
-          context.report({ node, messageId: "replacement" });
+          violations.push(node);
         }
 
         const mutation = nativePropertyPath(source, callee);
@@ -2311,7 +2373,7 @@ export const noTestDoubles = defineRule({
           if (
             candidates.some((value) => value && containsFunction(source, value))
           ) {
-            context.report({ node, messageId: "replacement" });
+            violations.push(node);
           }
         }
 
@@ -2356,7 +2418,7 @@ export const noTestDoubles = defineRule({
                   ),
                 ))
           ) {
-            context.report({ node, messageId: "replacement" });
+            violations.push(node);
           }
         }
       },
@@ -2369,7 +2431,7 @@ export const noTestDoubles = defineRule({
             String(propertyName(source, node.argument)),
           )
         ) {
-          context.report({ node, messageId: "replacement" });
+          violations.push(node);
         }
       },
       AssignmentExpression(node) {
@@ -2387,7 +2449,7 @@ export const noTestDoubles = defineRule({
           workerBinding(source, target) &&
           containsFunction(source, node.right)
         ) {
-          context.report({ node, messageId: "replacement" });
+          violations.push(node);
         }
 
         if (
@@ -2399,7 +2461,7 @@ export const noTestDoubles = defineRule({
               String(propertyName(source, target)),
             ))
         ) {
-          context.report({ node, messageId: "replacement" });
+          violations.push(node);
         }
       },
     };
