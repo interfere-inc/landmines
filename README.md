@@ -208,11 +208,11 @@ the count grows past it and when it shrinks, so the list only goes down:
 
 ### Style
 
-| Rule                         | What it stops                                                                                                           |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `padding-between-statements` | Statements packed without blank lines, outside compact declaration, assertion, assignment and import groups. Autofixes. |
-| `no-inline-hex-encoding`     | Per-byte `toString(16).padStart(2, "0")` hex loops. Use `Uint8Array.prototype.toHex()` or one shared helper.            |
-| `no-explicit-return-types`   | Annotated return types on implementations. Let them be inferred; pin a contract with `satisfies` where it matters.      |
+| Rule                         | What it stops                                                                                                                                                                                                                             |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `padding-between-statements` | Statements packed without blank lines, outside compact declaration, assertion, assignment and import groups. Autofixes.                                                                                                                   |
+| `no-inline-hex-encoding`     | Per-byte `toString(16).padStart(2, "0")` hex loops. Use `Uint8Array.prototype.toHex()` or one shared helper.                                                                                                                              |
+| `no-explicit-return-types`   | Annotated return types on implementations. Let them be inferred; pin a contract with `satisfies` where it matters. Recursive and mutually recursive functions and `suspend`/`lazy` thunks, which TypeScript needs annotated, are allowed. |
 
 ### Restriction
 

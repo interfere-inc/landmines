@@ -4,6 +4,9 @@ import type { ESTree } from "@oxlint/plugins";
 import { containsNode } from "../lib/ast-search.ts";
 
 const lazyCallees = new Set(["suspend", "lazy"]);
+const maxCycleFunctions = 200;
+
+type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 
 function calleeName(node: ESTree.Expression) {
   if (node.type === "Identifier") {
@@ -199,6 +202,116 @@ function isSelfRecursive(
   return false;
 }
 
+function wrappedFunctions(node: ESTree.Node): FunctionNode[] {
+  if (
+    node.type === "FunctionExpression" ||
+    node.type === "ArrowFunctionExpression"
+  ) {
+    return [node];
+  }
+
+  if (node.type === "CallExpression") {
+    return node.arguments.flatMap((argument) => wrappedFunctions(argument));
+  }
+
+  return [];
+}
+
+function topLevelFunctions(program: ESTree.Program) {
+  const functions = new Map<FunctionNode, string>();
+
+  for (const statement of program.body) {
+    const declaration =
+      statement.type === "ExportNamedDeclaration" ||
+      statement.type === "ExportDefaultDeclaration"
+        ? statement.declaration
+        : statement;
+
+    if (
+      declaration?.type === "FunctionDeclaration" &&
+      declaration.id !== null &&
+      declaration.body !== null
+    ) {
+      functions.set(declaration, declaration.id.name);
+    } else if (declaration?.type === "VariableDeclaration") {
+      for (const declarator of declaration.declarations) {
+        if (declarator.id.type === "Identifier" && declarator.init) {
+          for (const implementation of wrappedFunctions(declarator.init)) {
+            functions.set(implementation, declarator.id.name);
+          }
+        }
+      }
+    }
+  }
+
+  return functions;
+}
+
+function cyclicFunctions(program: ESTree.Program) {
+  const functions = topLevelFunctions(program);
+  const cyclic = new Set<FunctionNode>();
+
+  if (functions.size > maxCycleFunctions) {
+    return cyclic;
+  }
+
+  const names = new Set(functions.values());
+  const calls = new Map<string, Set<string>>();
+
+  for (const [implementation, name] of functions) {
+    const callees = calls.get(name) ?? new Set<string>();
+
+    calls.set(name, callees);
+
+    if (implementation.body === null) {
+      continue;
+    }
+
+    containsNode(implementation.body, (candidate) => {
+      if (
+        candidate.type === "Identifier" &&
+        names.has(candidate.name) &&
+        isValueReference(candidate)
+      ) {
+        callees.add(candidate.name);
+      }
+
+      return false;
+    });
+  }
+
+  function reaches(start: string) {
+    const seen = new Set<string>();
+    const pending = [...(calls.get(start) ?? [])];
+
+    while (pending.length > 0) {
+      const name = pending.pop();
+
+      if (name === undefined || seen.has(name)) {
+        continue;
+      }
+
+      if (name === start) {
+        return true;
+      }
+
+      seen.add(name);
+
+      pending.push(...(calls.get(name) ?? []));
+    }
+
+    return false;
+  }
+
+  for (const [implementation, name] of functions) {
+    if (reaches(name)) {
+      cyclic.add(implementation);
+    }
+  }
+
+  return cyclic;
+}
+
 export const noExplicitReturnTypes = defineRule({
   meta: {
     type: "suggestion",
@@ -212,7 +325,15 @@ export const noExplicitReturnTypes = defineRule({
     },
   },
   create(context) {
-    function check(node: ESTree.Function | ESTree.ArrowFunctionExpression) {
+    let cycles: Set<FunctionNode> | undefined;
+
+    function inCallCycle(node: FunctionNode) {
+      cycles ??= cyclicFunctions(context.sourceCode.ast);
+
+      return cycles.has(node);
+    }
+
+    function check(node: FunctionNode) {
       if (
         node.body !== null &&
         node.returnType !== undefined &&
@@ -220,7 +341,8 @@ export const noExplicitReturnTypes = defineRule({
         node.returnType.typeAnnotation.type !== "TSTypePredicate" &&
         node.returnType.typeAnnotation.type !== "TSNeverKeyword" &&
         !isSuspendedThunk(node) &&
-        !isSelfRecursive(node)
+        !isSelfRecursive(node) &&
+        !inCallCycle(node)
       ) {
         context.report({
           node: node.returnType,

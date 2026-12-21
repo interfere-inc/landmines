@@ -16,6 +16,9 @@ test.each([
   "export default function count(): number { return 1; }",
   "const items = [1].map((n): number => n + 1);",
   "Schema.suspend((value: number): number => value);",
+  "function count(): number { return isEven(2) ? 1 : 0; }\nfunction isEven(n: number) { return n === 0 || isOdd(n - 1); }\nfunction isOdd(n: number) { return n !== 0 && isEven(n - 1); }",
+  "function first(): number { return second(); }\nfunction second() { return 1; }",
+  "function outer() { function isEven(n: number): boolean { return n === 0 || isOdd(n - 1); } function isOdd(n: number) { return n !== 0 && isEven(n - 1); } return isEven; }",
 ])("reports implemented return annotations without autofixing: %s", (code) => {
   const result = lint(code, true, "types");
 
@@ -52,6 +55,10 @@ test.each([
   "const Node = Schema.Struct({ children: Schema.Array(Schema.suspend((): Schema.Codec<Node> => Node)) });",
   "class Category extends Schema.Class<Category>('Category')({ children: Schema.Array(Schema.suspend((): Schema.Codec<Category> => Category)) }) {}",
   "const Node = z.object({ children: z.array(z.lazy((): z.ZodType<Node> => Node)) });",
+  "export function isEven(n: number): Effect.Effect<boolean> { return n === 0 ? Effect.succeed(true) : Effect.suspend(() => isOdd(n - 1)); }\nexport function isOdd(n: number): Effect.Effect<boolean> { return n === 0 ? Effect.succeed(false) : Effect.suspend(() => isEven(n - 1)); }",
+  "function isEven(n: number): boolean { return n === 0 || isOdd(n - 1); }\nfunction isOdd(n: number): boolean { return n !== 0 && isEven(n - 1); }",
+  "const isEven = (n: number): boolean => n === 0 || isOdd(n - 1);\nconst isOdd = (n: number): boolean => n !== 0 && isEven(n - 1);",
+  "const a = Effect.fn('a')(function* (n: number): Effect.fn.Return<number> { return yield* b(n); });\nconst b = (n: number): Effect.Effect<number> => (n <= 0 ? Effect.succeed(0) : c(n - 1));\nfunction c(n: number): Effect.Effect<number> { return Effect.suspend(() => a(n)); }",
 ])("allows inferred returns and type-only signatures: %s", (code) => {
   expect(lint(code, false, "types").status).toBe(0);
 });
