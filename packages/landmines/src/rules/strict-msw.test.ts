@@ -153,6 +153,55 @@ test.each(
   expect(result.output).toContain("lower its strict-msw allowlist entry");
 });
 
+const network = 'import { defineNetwork } from "msw/experimental";\n';
+
+test.each(
+  lintBatch(
+    [
+      `${network}const network = defineNetwork({ sources: [], handlers: [] });\nbeforeAll(() => network.enable());`,
+      `${network}const network = defineNetwork({ handlers: [], onUnhandledFrame: "warn" }); network.enable();`,
+      `${network}const network = defineNetwork({ handlers: [] }); network.configure({ onUnhandledFrame: "bypass" }); network.enable();`,
+      `${network}const network = defineNetwork({ onUnhandledFrame: "error" }); network.configure({ onUnhandledFrame: "bypass" }); network.enable();`,
+      `${network}const network = defineNetwork({ onUnhandledFrame: "error" }); network.configure(options); network.enable();`,
+      `${network}const network = defineNetwork(options); network.enable();`,
+      `${network}defineNetwork({ handlers: [] }).enable();`,
+      `${network}let network; network = defineNetwork({ handlers: [] }); network.enable();`,
+      'import { defineNetwork as define } from "msw/experimental";\nconst network = define(); network.enable();',
+      'import * as msw from "msw/experimental";\nconst network = msw.defineNetwork(); network.enable();',
+      `${network}const network = defineNetwork({ onUnhandledRequest: "error" }); network.enable();`,
+      `${network}const network = defineNetwork({ onUnhandledFrame: "error" }); network["configure"]({ onUnhandledFrame: "warn" }); network.enable();`,
+    ],
+    false,
+    "testing",
+    config,
+  ),
+)("rejects lenient defineNetwork starts: %s", (_code, result) => {
+  expect(result.status).toBe(1);
+  expect(result.output).toContain(String.raw`onUnhandledFrame: \"error\"`);
+});
+
+test.each(
+  lintBatch(
+    [
+      `${network}const network = defineNetwork({ handlers: [], onUnhandledFrame: "error" }); network.enable();`,
+      `${network}const network = defineNetwork({ handlers: [] }); network.configure({ onUnhandledFrame: "error" }); network.enable();`,
+      `${network}const network = defineNetwork({ onUnhandledFrame: ({ defaults }) => { defaults.error(); } }); network.enable();`,
+      `${network}defineNetwork({ onUnhandledFrame: "error" }).enable();`,
+      `${network}const network = defineNetwork({ onUnhandledFrame: "error" }); network.configure({ handlers: [] }); network.enable();`,
+      `${network}export const network = defineNetwork();`,
+      "const network = defineNetwork(); network.enable();",
+      `${network}const network = defineNetwork({ onUnhandledFrame: "error", onUnhandledRequest: "warn" }); network.enable();`,
+      `${network}const network = defineNetwork({ onUnhandledFrame: "error" }); network.configure({ onUnhandledRequest: "bypass" }); network.enable();`,
+      `${network}const network = defineNetwork({ onUnhandledFrame: "error" }); network.configure(); network.enable();`,
+    ],
+    false,
+    "testing",
+    config,
+  ),
+)("accepts strict or unrelated defineNetwork starts: %s", (_code, result) => {
+  expect(result.status).toBe(0);
+});
+
 const namespaceServer = 'import * as msw from "msw/node";\n';
 const namespaceWorker = 'import * as msw from "msw/browser";\n';
 

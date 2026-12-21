@@ -6,6 +6,7 @@ import { allowlistSchema, reportAllowed } from "../lib/allowlist.ts";
 const starters = new Map([
   ["setupServer", "listen"],
   ["setupWorker", "start"],
+  ["defineNetwork", "enable"],
 ]);
 
 function variableOf(source: SourceCode, node: ESTree.Node, name: string) {
@@ -95,7 +96,9 @@ function assignedValues(variable: Variable) {
 
 function serverFactory(source: SourceCode, node: ESTree.Node) {
   if (node.type !== "Identifier") {
-    return mswFactory(source, node);
+    const factory = mswFactory(source, node);
+
+    return factory === null ? null : { factory, calls: [node], variable: null };
   }
 
   const variable = variableOf(source, node, node.name);
@@ -104,17 +107,32 @@ function serverFactory(source: SourceCode, node: ESTree.Node) {
     return null;
   }
 
-  const factories = new Set(
-    assignedValues(variable).flatMap((value) => {
-      const factory = mswFactory(source, value);
-
-      return factory === null ? [] : [factory];
-    }),
+  const calls = assignedValues(variable).filter(
+    (value) => mswFactory(source, value) !== null,
   );
-
+  const factories = new Set(calls.map((call) => mswFactory(source, call)));
   const [factory] = factories;
 
-  return factories.size === 1 && factory !== undefined ? factory : null;
+  return factories.size === 1 && factory ? { factory, calls, variable } : null;
+}
+
+function configureOptions(variable: Variable | null) {
+  return (variable?.references ?? []).flatMap(({ identifier }) => {
+    const member = identifier.parent;
+
+    return member.type === "MemberExpression" &&
+      member.object === identifier &&
+      ((!member.computed &&
+        member.property.type === "Identifier" &&
+        member.property.name === "configure") ||
+        (member.property.type === "Literal" &&
+          member.property.value === "configure")) &&
+      member.parent.type === "CallExpression" &&
+      member.parent.callee === member &&
+      member.parent.arguments.length > 0
+      ? [member.parent.arguments[0]]
+      : [];
+  });
 }
 
 function keyName(property: ESTree.ObjectProperty) {
@@ -130,6 +148,8 @@ function keyName(property: ESTree.ObjectProperty) {
 }
 
 const unhandledOptions = new Set(["onUnhandledRequest", "onUnhandledFrame"]);
+
+const networkOptions = new Set(["onUnhandledFrame"]);
 
 function inlineHandler(node: ESTree.Node) {
   return (
@@ -180,6 +200,7 @@ function applyOptions(
   source: SourceCode,
   node: ESTree.Node | undefined,
   options: Map<string, boolean>,
+  names: Set<string>,
 ) {
   if (node?.type !== "ObjectExpression") {
     invalidateOptions(options);
@@ -189,7 +210,7 @@ function applyOptions(
 
   for (const property of node.properties) {
     if (property.type === "SpreadElement") {
-      applyOptions(source, property.argument, options);
+      applyOptions(source, property.argument, options, names);
 
       continue;
     }
@@ -198,7 +219,7 @@ function applyOptions(
 
     if (name === null) {
       invalidateOptions(options);
-    } else if (unhandledOptions.has(name)) {
+    } else if (names.has(name)) {
       options.set(
         name,
         property.kind === "init" && strictValue(source, property.value),
@@ -207,10 +228,16 @@ function applyOptions(
   }
 }
 
-function strict(source: SourceCode, node: ESTree.Node | undefined) {
+function strict(
+  source: SourceCode,
+  nodes: (ESTree.Node | undefined)[],
+  names: Set<string>,
+) {
   const options = new Map<string, boolean>();
 
-  applyOptions(source, node, options);
+  for (const node of nodes) {
+    applyOptions(source, node, options, names);
+  }
 
   return options.size > 0 && [...options.values()].every(Boolean);
 }
@@ -247,13 +274,29 @@ export const strictMsw = defineRule({
           return;
         }
 
-        const factory = serverFactory(source, callee.object);
+        const server = serverFactory(source, callee.object);
 
         if (
-          factory !== null &&
-          starters.get(factory) === callee.property.name &&
-          !strict(source, node.arguments[0])
+          server === null ||
+          starters.get(server.factory) !== callee.property.name
         ) {
+          return;
+        }
+
+        const lenient =
+          server.factory === "defineNetwork"
+            ? server.calls.some(
+                (call) =>
+                  call.type !== "CallExpression" ||
+                  !strict(
+                    source,
+                    [call.arguments[0], ...configureOptions(server.variable)],
+                    networkOptions,
+                  ),
+              )
+            : !strict(source, [node.arguments[0]], unhandledOptions);
+
+        if (lenient) {
           lenientStarts.push(node);
         }
       },
