@@ -64,6 +64,10 @@ const retries = [
   'import { defineConfig } from "@playwright/test";\nexport default defineConfig({ projects: [{ retries: 2 }] }, { retries: 0 });',
   'import { jest } from "@jest/globals";\njest.retryTimes(3);',
   "jest.retryTimes(1);",
+  'const options = { retry: 2 };\nit("case", options, async () => {});',
+  'import { it as check } from "vitest";\ncheck("case", { retry: 2 }, async () => {});',
+  'import { defineConfig as config } from "@playwright/test";\nexport default config({ retries: 2 });',
+  'import * as vitest from "vitest";\nvitest.it("case", { retry: 2 }, async () => {});',
 ];
 
 const timeouts = [
@@ -111,6 +115,15 @@ const timeouts = [
   'import { test } from "@playwright/test";\ntest.beforeEach(async ({ page }, testInfo) => { testInfo.setTimeout(60_000); });',
   'import { test } from "@playwright/test";\ntest.only("x", async ({ page }, testInfo) => { testInfo.slow(); });',
   'import { test } from "@playwright/test";\ntest("x", async ({ page }, testInfo) => { await test.step("y", async () => { testInfo.setTimeout(60_000); }); });',
+  'import { it as check } from "vitest";\ncheck("case", { timeout: 60_000 }, async () => {});',
+  'import { it as check } from "vitest";\ncheck("case", async () => {}, 60_000);',
+  'import { describe as group } from "@jest/globals";\ngroup("cases", () => {}, 60_000);',
+  'const options = { timeout: 60_000 };\nit("case", options, async () => {});',
+  'const options = { concurrent: true, timeout: 60_000 } satisfies object;\nit("case", options, async () => {});',
+  'const limit = 60_000;\nit("case", async () => {}, limit);',
+  'const body = async () => {};\nit("case", body, 60_000);',
+  'import { defineConfig as config } from "@playwright/test";\nexport default config({ timeout: 600_000 });',
+  'import { test as check } from "@playwright/test";\ncheck.setTimeout(60_000);',
 ];
 
 const valid = [
@@ -158,6 +171,14 @@ const valid = [
   'test("x", (clock) => { clock.setTimeout(5); });',
   'import { test } from "./fixtures";\ntest.slow("loads", async () => {});',
   `import { test } from "./fixtures";\ntest.slow(\`loads \${name}\`, async () => {});`,
+  'const options = { concurrent: true };\nit("case", options, async () => {});',
+  'const options = { concurrent: true };\nasync function body() {}\nit("case", options, body);',
+  'const options = { concurrent: true };\nconst body = async () => {};\nit("case", options, body);',
+  'const options = { concurrent: true };\nconst body = async () => {};\nit("case", body, options);',
+  'import { describe } from "./describe";\ndescribe("cases", () => {}, 60_000);',
+  'import { describe } from "./describe";\ndescribe("cases", { timeout: 60_000, retry: 2 }, () => {});',
+  'import { it } from "../support/it";\nit("case", async () => {}, 60_000);',
+  'import { defineConfig as config } from "vitest/config";\nexport default config({ retries: 2, timeout: 600_000 });',
 ];
 
 test.each(lintBatch(retries, false, "testing", config))(
