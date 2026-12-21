@@ -37,6 +37,7 @@ export const categories = {
   "no-stale-render-assertion": "correctness",
   "no-styling-class-assertion": "suspicious",
   "no-test-doubles": "suspicious",
+  "no-unisolated-exit-controls": "suspicious",
   "no-unsignaled-poll": "suspicious",
   "package-exports": "restriction",
   "package-scripts": "restriction",
