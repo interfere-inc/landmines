@@ -17,6 +17,7 @@
     "landmines/no-shared-signal": "error",
     "landmines/no-styling-class-assertion": "error",
     "landmines/no-test-doubles": "error",
+    "landmines/no-unsettled-promise-all": "error",
     "landmines/no-unsignaled-poll": "error"
   }
 }
