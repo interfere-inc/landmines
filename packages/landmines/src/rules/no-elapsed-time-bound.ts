@@ -55,29 +55,7 @@ function clock(node: ESTree.Node) {
   );
 }
 
-function subtraction(node: ESTree.Node | null | undefined) {
-  return (
-    node?.type === "BinaryExpression" &&
-    node.operator === "-" &&
-    (clock(node.left) || clock(node.right))
-  );
-}
-
-function elapsed(source: SourceCode, node: ESTree.Node) {
-  if (subtraction(node)) {
-    return true;
-  }
-
-  if (node.type !== "Identifier") {
-    return false;
-  }
-
-  const owner = enclosingCallback(node, ["test", "it"]);
-
-  if (!owner) {
-    return false;
-  }
-
+function variableOf(source: SourceCode, node: ESTree.Node & { name: string }) {
   for (
     let scope: Scope | null = source.getScope(node);
     scope;
@@ -86,16 +64,122 @@ function elapsed(source: SourceCode, node: ESTree.Node) {
     const variable = scope.set.get(node.name);
 
     if (variable) {
-      return variable.defs.some(
-        ({ node: definition }) =>
-          definition.type === "VariableDeclarator" &&
-          enclosingCallback(definition, ["test", "it"]) === owner &&
-          subtraction(definition.init),
-      );
+      return variable;
     }
   }
 
-  return false;
+  return null;
+}
+
+function declaredIn(
+  source: SourceCode,
+  node: ESTree.Node,
+  owner: ESTree.Node,
+  matches: (init: ESTree.Node | null | undefined) => boolean,
+) {
+  if (node.type !== "Identifier") {
+    return null;
+  }
+
+  return (
+    variableOf(source, node)?.defs.find(
+      ({ node: definition }) =>
+        definition.type === "VariableDeclarator" &&
+        enclosingCallback(definition, ["test", "it"]) === owner &&
+        matches(definition.init),
+    )?.node ?? null
+  );
+}
+
+function subtraction(
+  source: SourceCode,
+  node: ESTree.Node | null | undefined,
+  owner: ESTree.Node | null,
+) {
+  if (node?.type !== "BinaryExpression" || node.operator !== "-") {
+    return null;
+  }
+
+  if (clock(node.left)) {
+    return "forward";
+  }
+
+  if (clock(node.right)) {
+    return "reversed";
+  }
+
+  if (!owner) {
+    return null;
+  }
+
+  const later = declaredIn(source, node.left, owner, (init) =>
+    Boolean(init && clock(init)),
+  );
+  const earlier = declaredIn(source, node.right, owner, (init) =>
+    Boolean(init && clock(init)),
+  );
+
+  if (!later || !earlier) {
+    return null;
+  }
+
+  return later.range[0] > earlier.range[0] ? "forward" : "reversed";
+}
+
+function elapsed(source: SourceCode, node: ESTree.Node) {
+  const owner = enclosingCallback(node, ["test", "it"]);
+  const direct = subtraction(source, node, owner);
+
+  if (direct || !owner) {
+    return direct;
+  }
+
+  const definition = declaredIn(
+    source,
+    node,
+    owner,
+    (init) => subtraction(source, init, owner) !== null,
+  );
+
+  return definition?.type === "VariableDeclarator"
+    ? subtraction(source, definition.init, owner)
+    : null;
+}
+
+function timersCall(node: ESTree.CallExpression, method: string) {
+  return (
+    member(node.callee, method) &&
+    node.callee.type === "MemberExpression" &&
+    node.callee.object.type === "Identifier" &&
+    ["vi", "jest"].includes(node.callee.object.name)
+  );
+}
+
+function fakesClock(node: ESTree.CallExpression) {
+  const [options] = node.arguments;
+
+  if (options?.type !== "ObjectExpression") {
+    return true;
+  }
+
+  const toFake = options.properties.find(
+    (property) =>
+      property.type === "Property" &&
+      !property.computed &&
+      property.key.type === "Identifier" &&
+      property.key.name === "toFake",
+  );
+
+  if (toFake?.type !== "Property" || toFake.value.type !== "ArrayExpression") {
+    return true;
+  }
+
+  return toFake.value.elements.some(
+    (element) =>
+      element?.type !== "Literal" ||
+      element.value === "Date" ||
+      element.value === "performance",
+  );
 }
 
 export const noElapsedTimeBound = defineRule({
@@ -117,17 +201,22 @@ export const noElapsedTimeBound = defineRule({
     }
 
     const violations: ESTree.CallExpression[] = [];
-    const fakeTimers = new Set<ESTree.Node | null>();
+    const fakeTimers: { owner: ESTree.Node | null; start: number }[] = [];
+    const realTimers: { owner: ESTree.Node; start: number }[] = [];
 
     return {
       CallExpression(node) {
-        if (
-          member(node.callee, "useFakeTimers") &&
-          node.callee.type === "MemberExpression" &&
-          node.callee.object.type === "Identifier" &&
-          ["vi", "jest"].includes(node.callee.object.name)
-        ) {
-          fakeTimers.add(enclosingCallback(node, ["test", "it", "describe"]));
+        if (timersCall(node, "useFakeTimers") && fakesClock(node)) {
+          fakeTimers.push({
+            owner: enclosingCallback(node, ["test", "it", "describe"]),
+            start: node.range[0],
+          });
+        }
+
+        const test = enclosingCallback(node, ["test", "it"]);
+
+        if (timersCall(node, "useRealTimers") && test) {
+          realTimers.push({ owner: test, start: node.range[0] });
         }
 
         const matcher = node.callee;
@@ -148,12 +237,7 @@ export const noElapsedTimeBound = defineRule({
           assertion = assertion.object;
         }
 
-        const matchers = negated
-          ? ["toBeGreaterThan", "toBeGreaterThanOrEqual"]
-          : ["toBeLessThan", "toBeLessThanOrEqual"];
-
         if (
-          !matchers.includes(matcher.property.name) ||
           assertion.type !== "CallExpression" ||
           assertion.callee.type !== "Identifier" ||
           assertion.callee.name !== "expect"
@@ -162,23 +246,43 @@ export const noElapsedTimeBound = defineRule({
         }
 
         const [value] = assertion.arguments;
+        const direction = value ? elapsed(context.sourceCode, value) : null;
 
-        if (value && elapsed(context.sourceCode, value)) {
+        if (direction === null) {
+          return;
+        }
+
+        const flipped = negated !== (direction === "reversed");
+        const matchers = flipped
+          ? ["toBeGreaterThan", "toBeGreaterThanOrEqual"]
+          : ["toBeLessThan", "toBeLessThanOrEqual"];
+
+        if (matchers.includes(matcher.property.name)) {
           violations.push(node);
         }
       },
       "Program:exit"() {
         for (const node of violations) {
-          let current = node.parent;
-          let fake = fakeTimers.has(null);
+          const ancestors = new Set<ESTree.Node | null>([null]);
 
-          while (current.type !== "Program" && !fake) {
-            fake = fakeTimers.has(current);
-
-            current = current.parent;
+          for (
+            let current: ESTree.Node | null = node.parent;
+            current;
+            current = current.parent
+          ) {
+            ancestors.add(current);
           }
 
-          if (!fake) {
+          const fakes = fakeTimers.filter(({ owner }) => ancestors.has(owner));
+
+          const restored = realTimers.some(
+            ({ owner, start }) =>
+              ancestors.has(owner) &&
+              start < node.range[0] &&
+              fakes.every((fake) => fake.start < start),
+          );
+
+          if (fakes.length === 0 || restored) {
             context.report({ node, messageId: "elapsed" });
           }
         }
