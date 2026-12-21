@@ -59,6 +59,41 @@ beforeAll(() => {
     'import "./unit-data.fixture.js";',
   );
 
+  writeFileSync(
+    join(root, "pkgs/app/src/policy-helper.ts"),
+    `import { readFileSync } from "node:fs";
+const shared = new URL("../../../iac/other/", import.meta.url);
+export const readPolicy = (): string =>
+  readFileSync(new URL("../../../iac/other/policy.json", import.meta.url), "utf8");
+export function readShared() {
+  return readFileSync(new URL("shared.json", shared));
+}
+export function readOwn() {
+  return readFileSync(new URL("./fixture.json", import.meta.url));
+}
+export const readAny = (file: string) => readFileSync(file);
+export const label = () => "policy";
+export default function () {
+  return readFileSync(new URL("../../../iac/other/default.json", import.meta.url));
+}
+`,
+  );
+
+  writeFileSync(
+    join(root, "pkgs/app/src/module-helper.js"),
+    `import { readFileSync } from "node:fs";
+export const policy = readFileSync(new URL("../../../iac/other/module.json", import.meta.url));
+export const later = () => policy;
+`,
+  );
+
+  writeFileSync(
+    join(root, "pkgs/app/src/policy.fixture.js"),
+    `import { readFileSync } from "node:fs";
+export const readPolicy = () => readFileSync(new URL("../../../iac/other/fixture.json", import.meta.url));
+`,
+  );
+
   mkdirSync(join(root, "pkgs/routes/app/demo/embed.js"), { recursive: true });
 
   writeFileSync(
@@ -146,6 +181,40 @@ test.each([
   ],
 ])("reports a read outside the package: %s", (code, paths) => {
   expect(lint(code)).toStrictEqual(paths);
+});
+
+test.each([
+  [
+    'import { readPolicy } from "./policy-helper.ts"; readPolicy();',
+    ["iac/other/policy.json"],
+  ],
+  [
+    'import { readPolicy as read } from "./policy-helper.ts"; read(); read();',
+    ["iac/other/policy.json", "iac/other/policy.json"],
+  ],
+  [
+    'import * as helper from "./policy-helper.ts"; helper.readShared();',
+    ["iac/other/shared.json"],
+  ],
+  [
+    'import readDefault from "./policy-helper.ts"; readDefault();',
+    ["iac/other/default.json"],
+  ],
+  ['import "./module-helper.js";', ["iac/other/module.json"]],
+])("reports a read inside an imported local helper: %s", (code, paths) => {
+  expect(lint(code)).toStrictEqual(paths);
+});
+
+test.each([
+  'import { readOwn, label } from "./policy-helper.ts"; readOwn(); label();',
+  'import { readPolicy } from "./policy-helper.ts"; export { readPolicy };',
+  'import { readPolicy } from "./policy-helper.ts"; function run(readPolicy) { readPolicy(); } run(() => 1);',
+  'import { readAny } from "./policy-helper.ts"; readAny("../../../iac/other/any.json");',
+  'import * as helper from "./policy-helper.ts"; helper.label();',
+  'import { readPolicy } from "./policy.fixture.js"; readPolicy();',
+  'import { readPolicy } from "@fixture/missing"; readPolicy();',
+])("allows helpers that read nothing outside the package: %s", (code) => {
+  expect(lint(code)).toStrictEqual([]);
 });
 
 test.each([

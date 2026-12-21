@@ -9,7 +9,7 @@ export interface PathContext {
   readonly filename: string;
   readonly packageDirectory: string;
   readonly root: string;
-  readonly source: SourceCode;
+  readonly source?: SourceCode | undefined;
   readonly bindings?: ReadonlyMap<string, ESTree.Node> | undefined;
 }
 
@@ -43,8 +43,8 @@ export function callName(callee: ESTree.Node) {
   return;
 }
 
-function constInitializer(source: SourceCode, node: ESTree.Node) {
-  if (node.type !== "Identifier") {
+function constInitializer(source: SourceCode | undefined, node: ESTree.Node) {
+  if (source === undefined || node.type !== "Identifier") {
     return;
   }
 
