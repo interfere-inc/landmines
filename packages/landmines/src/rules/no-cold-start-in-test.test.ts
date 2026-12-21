@@ -1,6 +1,15 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { Linter } from "eslint";
 import type { ESLint } from "eslint";
-import { expect, test } from "vitest";
+import { afterAll, expect, test } from "vitest";
 import { noColdStartInTest } from "./no-cold-start-in-test";
 
 const linter = new Linter();
@@ -18,6 +27,47 @@ const harnessConfig: Linter.Config = {
     "testing/cold": ["error", { harnessModules: ["./harness", "./database"] }],
   },
 };
+
+const directory = realpathSync(
+  mkdtempSync(join(tmpdir(), "no-cold-start-in-test-")),
+);
+
+afterAll(() => rmSync(directory, { recursive: true, force: true }));
+
+const helpers = {
+  "helper.ts":
+    'import { execFile } from "node:child_process";\nimport { promisify } from "node:util";\n\nexport async function runTool(args: string[]) {\n  const { stdout } = await promisify(execFile)("node", args);\n\n  return stdout;\n}\n\nexport function sum(a: number, b: number) {\n  return a + b;\n}\n',
+  "arrow.ts":
+    'import { spawnSync } from "child_process";\n\nfunction boot() {\n  return spawnSync("node");\n}\n\nexport const start = () => boot();\nconst stop = () => 1;\nexport { stop, boot as launch };\n',
+  "default.js":
+    'import { chromium } from "playwright";\n\nexport default async function open() {\n  return chromium.launch();\n}\n',
+  "nested/index.ts":
+    'import { start } from "../arrow";\n\nexport function relay() {\n  return start();\n}\n',
+  "object.ts":
+    'import { build } from "vite";\n\nexport default {\n  async bundle() {\n    await build({});\n  },\n  name: "app",\n} satisfies Record<string, unknown>;\n',
+  "broken.ts": "export function start( {",
+};
+
+for (const [name, code] of Object.entries(helpers)) {
+  mkdirSync(dirname(join(directory, name)), { recursive: true });
+  writeFileSync(join(directory, name), code);
+}
+
+const localLinter = new Linter({ cwd: directory });
+
+const localConfig: Linter.Config = {
+  ...config,
+  files: ["**/*.js"],
+  languageOptions: { ecmaVersion: "latest", sourceType: "module" },
+};
+
+function localMessages(code: string) {
+  return localLinter
+    .verify(code, localConfig, {
+      filename: join(directory, "imported.test.js"),
+    })
+    .map(({ messageId }) => messageId);
+}
 
 const starts = [
   ['import { spawn as start } from "node:child_process";', 'start("bun")'],
@@ -255,3 +305,39 @@ test.each([
     expect(linter.verify(code, config)).toStrictEqual([]);
   },
 );
+
+test.each([
+  'import { runTool } from "./helper"; test("x", async () => { await runTool(["--version"]); });',
+  'import { runTool as run } from "./helper.ts"; test("x", async () => { await run([]); });',
+  'import * as helper from "./helper"; test("x", async () => { await helper.runTool([]); });',
+  'import { start } from "./arrow"; test("x", () => { start(); });',
+  'import { launch } from "./arrow"; test("x", () => { launch(); });',
+  'import open from "./default.js"; test("x", async () => { await open(); });',
+  'import { relay } from "./nested"; test("x", () => { relay(); });',
+  'import app from "./object"; test("x", async () => { await app.bundle(); });',
+  'import { runTool } from "./helper"; function check() { return runTool([]); } test("x", async () => { await check(); });',
+])("reports a start behind a helper from a local module: %s", (code) => {
+  expect(localMessages(code)).toStrictEqual(["cold"]);
+});
+
+test("reports a local module's start in a test-scoped fixture", () => {
+  expect(
+    localMessages(
+      'import { test as base } from "vitest"; import { runTool } from "./helper"; base.extend({ tool: async ({}, use) => { await use(await runTool([])); } });',
+    ),
+  ).toStrictEqual(["coldFixture"]);
+});
+
+test.each([
+  'import { sum } from "./helper"; test("x", () => { sum(1, 2); });',
+  'import { stop } from "./arrow"; test("x", () => { stop(); });',
+  'import { runTool } from "./helper"; beforeAll(async () => { await runTool([]); }); test("x", () => {});',
+  'import * as helper from "./helper"; test("x", () => { helper.sum(1, 2); });',
+  'import app from "./object"; test("x", () => { app.name.toString(); });',
+  'import { start } from "./broken"; test("x", () => { start(); });',
+  'import { start } from "./missing"; test("x", () => { start(); });',
+  'import { start } from "@acme/arrow"; test("x", () => { start(); });',
+  'import { runTool } from "./helper"; test("x", async () => { const runTool = () => 1; runTool(); });',
+])("allows in-process local helpers and unresolved modules: %s", (code) => {
+  expect(localMessages(code)).toStrictEqual([]);
+});

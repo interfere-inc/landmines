@@ -123,6 +123,13 @@ packages are not followed. Tests and hooks are found through import aliases
 (`test as check`), variables, destructuring, namespace members
 (`vitest["test"]`) and `.each` tables, as well as by name.
 
+`no-cold-start-in-test` follows helpers declared in the test file and helpers
+imported from a relative path such as `./helper`. It parses that module and
+reports a call to an exported function, or to a method of an exported object
+literal, that starts a process directly, through a function in the same module
+or through another relative import. Helpers imported from packages or path
+aliases are not followed.
+
 `no-cold-start-in-test` recognises restarts of Wrangler's `createTestHarness`.
 Pass `harnessModules` to also cover modules that re-export it:
 

@@ -5,12 +5,15 @@ import { z } from "zod";
 
 import { allowlistProperties, reportAllowed } from "../lib/allowlist.ts";
 import {
+  coldExport,
   defaultBuilders,
   isPromisify,
   startsDirectly,
   startsMember,
 } from "../lib/cold-start.ts";
 import type { Builder } from "../lib/cold-start.ts";
+import { imported } from "../lib/import-binding.ts";
+import { localModule } from "../lib/local-module.ts";
 
 const coldStartOptions = z
   .tuple([
@@ -199,49 +202,6 @@ function inTest(source: SourceCode, node: ESTree.Node) {
   return null;
 }
 
-function imported(source: SourceCode, node: ESTree.Node) {
-  if (node.type !== "Identifier") {
-    return null;
-  }
-
-  for (
-    let scope: Scope | null = source.getScope(node);
-    scope;
-    scope = scope.upper
-  ) {
-    const variable = scope.set.get(node.name);
-
-    if (!variable) {
-      continue;
-    }
-
-    for (const { node: definition, parent } of variable.defs) {
-      if (parent?.type !== "ImportDeclaration") {
-        continue;
-      }
-
-      if (definition.type === "ImportSpecifier") {
-        return {
-          module: parent.source.value,
-          name:
-            definition.imported.type === "Identifier"
-              ? definition.imported.name
-              : definition.imported.value,
-        };
-      }
-
-      return {
-        module: parent.source.value,
-        name: definition.type === "ImportDefaultSpecifier" ? "default" : "*",
-      };
-    }
-
-    return null;
-  }
-
-  return null;
-}
-
 function initializer(source: SourceCode, node: ESTree.Node) {
   if (node.type !== "Identifier") {
     return null;
@@ -424,11 +384,27 @@ export const noColdStartInTest = defineRule({
       builders: options?.builders ?? defaultBuilders,
     };
     const source = context.sourceCode;
+    const filename = context.physicalFilename;
     const violations: ESTree.Node[] = [];
     const fixtures = new WeakSet<ESTree.Node>();
     const helpers = new Map<string, { cold: boolean; calls: Set<string> }>();
     const stack: (string | undefined)[] = [];
     const candidates: { node: ESTree.Node; name: string }[] = [];
+    const references = new Map<string, ESTree.Node>();
+
+    function importedCold(identifier: ESTree.Node, member?: string) {
+      const binding = imported(source, identifier);
+      const module = binding && localModule(filename, binding.module);
+
+      if (!binding || !module) {
+        return false;
+      }
+
+      return binding.name === "*"
+        ? member !== undefined &&
+            coldExport(module, member, undefined, settings.builders)
+        : coldExport(module, binding.name, member, settings.builders);
+    }
 
     function violate(node: ESTree.Node, owner: Owner | null) {
       if (owner === null) {
@@ -480,8 +456,28 @@ export const noColdStartInTest = defineRule({
         return;
       }
 
+      if (
+        callee.type === "MemberExpression" &&
+        !callee.computed &&
+        callee.object.type === "Identifier" &&
+        callee.property.type === "Identifier"
+      ) {
+        if (
+          inTest(source, node) !== null &&
+          importedCold(callee.object, callee.property.name)
+        ) {
+          violate(node, inTest(source, node));
+        }
+
+        return;
+      }
+
       if (callee.type !== "Identifier") {
         return;
+      }
+
+      if (!references.has(callee.name)) {
+        references.set(callee.name, callee);
       }
 
       if (helper !== undefined) {
@@ -512,16 +508,38 @@ export const noColdStartInTest = defineRule({
         }
       },
       "Program:exit"(program) {
+        const external = new Map<string, boolean>();
+
+        function cold(name: string) {
+          const helper = helpers.get(name);
+
+          if (helper) {
+            return helper.cold;
+          }
+
+          const reference = references.get(name);
+
+          if (candidates.length === 0) {
+            return false;
+          }
+
+          if (!external.has(name)) {
+            external.set(
+              name,
+              reference !== undefined && importedCold(reference),
+            );
+          }
+
+          return external.get(name) === true;
+        }
+
         let changed = true;
 
         while (changed) {
           changed = false;
 
           for (const entry of helpers.values()) {
-            if (
-              !entry.cold &&
-              [...entry.calls].some((name) => helpers.get(name)?.cold)
-            ) {
+            if (!entry.cold && [...entry.calls].some((name) => cold(name))) {
               entry.cold = true;
 
               changed = true;
@@ -530,7 +548,7 @@ export const noColdStartInTest = defineRule({
         }
 
         for (const { node, name } of candidates) {
-          if (helpers.get(name)?.cold) {
+          if (cold(name)) {
             violate(node, inTest(source, node));
           }
         }
