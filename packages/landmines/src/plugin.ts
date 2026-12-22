@@ -21,6 +21,7 @@ import { noImportedMutation } from "./rules/no-imported-mutation.ts";
 import { noInlineHexEncoding } from "./rules/no-inline-hex-encoding.ts";
 import { noParameterBranch } from "./rules/no-parameter-branch.ts";
 import { noProjectMaxWorkers } from "./rules/no-project-max-workers.ts";
+import { noQuotaExhaustionLoop } from "./rules/no-quota-exhaustion-loop.ts";
 import { noSelfContainerQuery } from "./rules/no-self-container-query.ts";
 import { noSharedSignal } from "./rules/no-shared-signal.ts";
 import { noSilentCatch } from "./rules/no-silent-catch.ts";
@@ -58,6 +59,7 @@ const plugin = definePlugin({
     "no-parameter-branch": noParameterBranch,
     "no-prefix-cluster": noPrefixCluster,
     "no-project-max-workers": noProjectMaxWorkers,
+    "no-quota-exhaustion-loop": noQuotaExhaustionLoop,
     "no-scripts-directory": noScriptsDirectory,
     "no-self-container-query": noSelfContainerQuery,
     "no-shared-signal": noSharedSignal,

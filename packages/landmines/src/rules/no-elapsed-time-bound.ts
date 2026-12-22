@@ -1,21 +1,7 @@
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree, Scope, SourceCode } from "@oxlint/plugins";
 
-const rootName: (node: ESTree.Node) => string | undefined = (node) => {
-  if (node.type === "CallExpression") {
-    return rootName(node.callee);
-  }
-
-  if (node.type === "MemberExpression") {
-    return rootName(node.object);
-  }
-
-  if (node.type === "TaggedTemplateExpression") {
-    return rootName(node.tag);
-  }
-
-  return node.type === "Identifier" ? node.name : undefined;
-};
+import { enclosingCallback, fakeClock } from "../lib/fake-clock.ts";
 
 function member(node: ESTree.Node, property: string) {
   return (
@@ -24,25 +10,6 @@ function member(node: ESTree.Node, property: string) {
     node.property.type === "Identifier" &&
     node.property.name === property
   );
-}
-
-function enclosingCallback(node: ESTree.Node, names: readonly string[]) {
-  for (
-    let current: ESTree.Node | null = node.parent;
-    current;
-    current = current.parent
-  ) {
-    if (
-      (current.type === "ArrowFunctionExpression" ||
-        current.type === "FunctionExpression") &&
-      current.parent.type === "CallExpression" &&
-      names.includes(rootName(current.parent.callee) ?? "")
-    ) {
-      return current;
-    }
-  }
-
-  return null;
 }
 
 function clock(node: ESTree.Node) {
@@ -146,42 +113,6 @@ function elapsed(source: SourceCode, node: ESTree.Node) {
     : null;
 }
 
-function timersCall(node: ESTree.CallExpression, method: string) {
-  return (
-    member(node.callee, method) &&
-    node.callee.type === "MemberExpression" &&
-    node.callee.object.type === "Identifier" &&
-    ["vi", "jest"].includes(node.callee.object.name)
-  );
-}
-
-function fakesClock(node: ESTree.CallExpression) {
-  const [options] = node.arguments;
-
-  if (options?.type !== "ObjectExpression") {
-    return true;
-  }
-
-  const toFake = options.properties.find(
-    (property) =>
-      property.type === "Property" &&
-      !property.computed &&
-      property.key.type === "Identifier" &&
-      property.key.name === "toFake",
-  );
-
-  if (toFake?.type !== "Property" || toFake.value.type !== "ArrayExpression") {
-    return true;
-  }
-
-  return toFake.value.elements.some(
-    (element) =>
-      element?.type !== "Literal" ||
-      element.value === "Date" ||
-      element.value === "performance",
-  );
-}
-
 export const noElapsedTimeBound = defineRule({
   meta: {
     type: "problem",
@@ -201,23 +132,11 @@ export const noElapsedTimeBound = defineRule({
     }
 
     const violations: ESTree.CallExpression[] = [];
-    const fakeTimers: { owner: ESTree.Node | null; start: number }[] = [];
-    const realTimers: { owner: ESTree.Node; start: number }[] = [];
+    const clockControl = fakeClock();
 
     return {
       CallExpression(node) {
-        if (timersCall(node, "useFakeTimers") && fakesClock(node)) {
-          fakeTimers.push({
-            owner: enclosingCallback(node, ["test", "it", "describe"]),
-            start: node.range[0],
-          });
-        }
-
-        const test = enclosingCallback(node, ["test", "it"]);
-
-        if (timersCall(node, "useRealTimers") && test) {
-          realTimers.push({ owner: test, start: node.range[0] });
-        }
+        clockControl.visit(node);
 
         const matcher = node.callee;
 
@@ -263,26 +182,7 @@ export const noElapsedTimeBound = defineRule({
       },
       "Program:exit"() {
         for (const node of violations) {
-          const ancestors = new Set<ESTree.Node | null>([null]);
-
-          for (
-            let current: ESTree.Node | null = node.parent;
-            current;
-            current = current.parent
-          ) {
-            ancestors.add(current);
-          }
-
-          const fakes = fakeTimers.filter(({ owner }) => ancestors.has(owner));
-
-          const restored = realTimers.some(
-            ({ owner, start }) =>
-              ancestors.has(owner) &&
-              start < node.range[0] &&
-              fakes.every((fake) => fake.start < start),
-          );
-
-          if (fakes.length === 0 || restored) {
+          if (!clockControl.controls(node)) {
             context.report({ node, messageId: "elapsed" });
           }
         }

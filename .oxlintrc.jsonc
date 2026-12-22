@@ -43,6 +43,7 @@
     "landmines/no-flake-masking": "error",
     "landmines/no-imported-mutation": "error",
     "landmines/no-project-max-workers": "error",
+    "landmines/no-quota-exhaustion-loop": "error",
     "landmines/no-stale-render-assertion": "error",
     "landmines/no-styling-class-assertion": "error",
     "landmines/no-test-doubles": "error",

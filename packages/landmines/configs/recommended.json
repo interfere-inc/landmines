@@ -16,6 +16,7 @@
     "landmines/no-imported-mutation": "error",
     "landmines/no-parameter-branch": "error",
     "landmines/no-project-max-workers": "error",
+    "landmines/no-quota-exhaustion-loop": "error",
     "landmines/no-self-container-query": "error",
     "landmines/no-shared-signal": "error",
     "landmines/no-silent-catch": "error",
