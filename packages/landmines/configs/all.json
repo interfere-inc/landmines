@@ -11,6 +11,7 @@
     "landmines/max-exports-per-module": "warn",
     "landmines/max-file-lines": "warn",
     "landmines/max-files-per-directory": "warn",
+    "landmines/no-browser-module-mock": "error",
     "landmines/no-clipboard-read-text": "error",
     "landmines/no-cold-import-in-test": "error",
     "landmines/no-cold-start-in-test": "error",

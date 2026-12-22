@@ -7,6 +7,7 @@ import { colocatedTests } from "./rules/colocated-tests.ts";
 import { maxExportsPerModule } from "./rules/max-exports-per-module.ts";
 import { maxFileLines } from "./rules/max-file-lines.ts";
 import { maxFilesPerDirectory } from "./rules/max-files-per-directory.ts";
+import { noBrowserModuleMock } from "./rules/no-browser-module-mock.ts";
 import { noClipboardReadText } from "./rules/no-clipboard-read-text.ts";
 import { noColdImportInTest } from "./rules/no-cold-import-in-test.ts";
 import { noColdStartInTest } from "./rules/no-cold-start-in-test.ts";
@@ -43,6 +44,7 @@ const plugin = definePlugin({
     "max-exports-per-module": maxExportsPerModule,
     "max-file-lines": maxFileLines,
     "max-files-per-directory": maxFilesPerDirectory,
+    "no-browser-module-mock": noBrowserModuleMock,
     "no-clipboard-read-text": noClipboardReadText,
     "no-cold-import-in-test": noColdImportInTest,
     "no-cold-start-in-test": noColdStartInTest,
