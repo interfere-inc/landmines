@@ -12,6 +12,7 @@ import { noColdImportInTest } from "./rules/no-cold-import-in-test.ts";
 import { noColdStartInTest } from "./rules/no-cold-start-in-test.ts";
 import { noComments } from "./rules/no-comments.ts";
 import { noConditionalExpect } from "./rules/no-conditional-expect.ts";
+import { noEarlyFocusAssertion } from "./rules/no-early-focus-assertion.ts";
 import { noElapsedTimeBound } from "./rules/no-elapsed-time-bound.ts";
 import { noExplicitReturnTypes } from "./rules/no-explicit-return-types.ts";
 import { noFixedSleep } from "./rules/no-fixed-sleep.ts";
@@ -48,6 +49,7 @@ const plugin = definePlugin({
     "no-cold-start-in-test": noColdStartInTest,
     "no-comments": noComments,
     "no-conditional-expect": noConditionalExpect,
+    "no-early-focus-assertion": noEarlyFocusAssertion,
     "no-elapsed-time-bound": noElapsedTimeBound,
     "no-explicit-return-types": noExplicitReturnTypes,
     "no-fixed-sleep": noFixedSleep,

@@ -10,6 +10,7 @@
     "landmines/no-cold-import-in-test": "error",
     "landmines/no-cold-start-in-test": "error",
     "landmines/no-conditional-expect": "error",
+    "landmines/no-early-focus-assertion": "error",
     "landmines/no-elapsed-time-bound": "error",
     "landmines/no-fixed-sleep": "error",
     "landmines/no-flake-masking": "error",

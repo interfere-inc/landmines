@@ -20,6 +20,7 @@ export const categories = {
   "no-cold-start-in-test": "suspicious",
   "no-comments": "restriction",
   "no-conditional-expect": "correctness",
+  "no-early-focus-assertion": "suspicious",
   "no-elapsed-time-bound": "suspicious",
   "no-explicit-return-types": "style",
   "no-fixed-sleep": "suspicious",
