@@ -6,6 +6,7 @@
     }
   ],
   "rules": {
+    "landmines/no-browser-module-mock": "error",
     "landmines/no-clipboard-read-text": "error",
     "landmines/no-cold-import-in-test": "error",
     "landmines/no-cold-start-in-test": "error",

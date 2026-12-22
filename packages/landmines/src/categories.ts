@@ -15,6 +15,7 @@ export const categories = {
   "max-exports-per-module": "pedantic",
   "max-file-lines": "pedantic",
   "max-files-per-directory": "pedantic",
+  "no-browser-module-mock": "suspicious",
   "no-clipboard-read-text": "suspicious",
   "no-cold-import-in-test": "suspicious",
   "no-cold-start-in-test": "suspicious",
