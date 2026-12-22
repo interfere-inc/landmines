@@ -30,6 +30,7 @@ export const categories = {
   "no-parameter-branch": "suspicious",
   "no-prefix-cluster": "pedantic",
   "no-project-max-workers": "correctness",
+  "no-quota-exhaustion-loop": "suspicious",
   "no-scripts-directory": "restriction",
   "no-self-container-query": "correctness",
   "no-shared-signal": "suspicious",

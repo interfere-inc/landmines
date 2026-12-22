@@ -87,6 +87,7 @@ Requires Oxlint 1.81 or later and Node 22.18 or later.
 | `no-parameter-branch`        | Branching on a `test.each` or `test.for` case parameter to choose an expected value inside the test body. Put the expected value in the case table. Branching that only picks the `expect(…)` subject, and `test.for`'s fixture context, are allowed.                                  |
 | `no-imported-mutation`       | Assigning to, defining or deleting properties of an imported module's object (`env.X = …`, `Object.assign(env, …)`, `Reflect.deleteProperty(env, …)`) in test, fixture and test-utils files. Pass values through options, bindings or a scoped override such as `withEnv`.             |
 | `no-elapsed-time-bound`      | Upper bounds on elapsed wall-clock time (`expect(Date.now() - start).toBeLessThan(…)`, or `end - start` between two clock reads in the test), which fail on a loaded runner. Fake timers exempt a test only while they fake `Date` or `performance`. Assert deadline ordering instead. |
+| `no-quota-exhaustion-loop`   | Awaiting a rate limiter in a test loop to use up its quota, then asserting a rejection. On the real clock the window can roll over first and admit the request. Control the limiter's clock, or test the window boundary explicitly.                                                   |
 | `no-cold-start-in-test`      | Spawning a process, browser, Miniflare or Wrangler runtime, or running a toolchain build, inside a test body or a test-scoped `test.extend` fixture, so the test timeout measures a cold start. Start it in `beforeAll` or a `{ scope: "worker" }` fixture.                            |
 | `no-cold-import-in-test`     | A dynamic `import()` only a test reaches, directly or through a function imported from a relative module, so the test timeout measures a cold module load. Import it once at module scope or in `beforeAll`.                                                                           |
 | `no-styling-class-assertion` | Asserting Tailwind colour or visibility classes in `*.browser.test.tsx`. Assert the accessible state they encode.                                                                                                                                                                      |
@@ -216,6 +217,19 @@ or `new OpenAPIHono()`. Pass `appFactories` to name your own app factories:
     "error",
     { "appFactories": [{ "name": "createApp", "from": "@acme/http" }] }
   ]
+}
+```
+
+`no-quota-exhaustion-loop` looks for `limit` and `consume` calls on an object
+whose name contains `limit`, `quota` or `throttl`. Pass `methods` to replace
+those names, matched against a call's function or method name on any object. It
+accepts `useFakeTimers` from Vitest, Jest or Sinon, `setSystemTime`, an object
+with a `now` or `clock` property other than `Date.now`, and loops that compare
+each result with an expected value from the same window:
+
+```json
+{
+  "landmines/no-quota-exhaustion-loop": ["error", { "methods": ["checkQuota"] }]
 }
 ```
 
