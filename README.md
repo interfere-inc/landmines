@@ -90,6 +90,7 @@ Requires Oxlint 1.81 or later and Node 22.18 or later.
 | `no-cold-start-in-test`      | Spawning a process, browser, Miniflare or Wrangler runtime, or running a toolchain build, inside a test body or a test-scoped `test.extend` fixture, so the test timeout measures a cold start. Start it in `beforeAll` or a `{ scope: "worker" }` fixture.                                                                                                        |
 | `no-cold-import-in-test`     | A dynamic `import()` only a test reaches, directly or through a function imported from a relative module, so the test timeout measures a cold module load. Import it once at module scope or in `beforeAll`.                                                                                                                                                       |
 | `no-styling-class-assertion` | Asserting Tailwind colour or visibility classes in `*.browser.test.tsx`. Assert the accessible state they encode.                                                                                                                                                                                                                                                  |
+| `no-test-owned-infra`        | A test, fixture or setup file that starts its own container, Workers runtime (`new Miniflare`, `unstable_dev`) or `pg` client, or passes a literal persist path such as `d1Persist: ".state"`. Start it once in a run-level harness and lease it.                                                                                                                  |
 | `no-clipboard-read-text`     | `navigator.clipboard.readText()` in `*.browser.test.*` files, which share one clipboard across parallel files.                                                                                                                                                                                                                                                     |
 
 `no-fixed-sleep` also reports sleeps in callbacks that run while the test
@@ -310,13 +311,32 @@ harnesses:
 }
 ```
 
+### Test harness
+
+`no-test-owned-infra` needs to know which files may start a resource. `harness`
+is a list of path fragments, and `constructors` adds clients of your own to the
+defaults:
+
+```json
+{
+  "landmines/no-test-owned-infra": [
+    "error",
+    {
+      "harness": ["test/harness/"],
+      "constructors": { "@acme/db": ["Client"] }
+    }
+  ]
+}
+```
+
 ### Allowlists
 
 `no-fixed-sleep`, `strict-msw`, `no-flake-masking`, `no-unsignaled-poll`,
 `no-shared-signal`,
 `no-conditional-expect`, `no-parameter-branch`, `no-imported-mutation`,
 `no-cold-start-in-test`, `no-cold-import-in-test`,
-`no-styling-class-assertion`, `no-test-doubles`, `no-inline-hex-encoding` and
+`no-styling-class-assertion`, `no-test-doubles`, `no-test-owned-infra`,
+`no-inline-hex-encoding` and
 `declared-test-inputs` accept a per-file allowlist with an exact count, so
 you can adopt them in an existing codebase and ratchet down:
 
