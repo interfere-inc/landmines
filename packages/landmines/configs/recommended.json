@@ -22,6 +22,7 @@
     "landmines/no-stale-render-assertion": "error",
     "landmines/no-styling-class-assertion": "error",
     "landmines/no-test-doubles": "error",
+    "landmines/no-test-owned-infra": "error",
     "landmines/no-unsignaled-poll": "error",
     "landmines/strict-msw": "error"
   }
