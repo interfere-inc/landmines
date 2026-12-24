@@ -28,6 +28,7 @@ export const categories = {
   "no-imported-mutation": "suspicious",
   "no-inline-hex-encoding": "style",
   "no-parameter-branch": "suspicious",
+  "no-parameterized-suite-setup": "suspicious",
   "no-prefix-cluster": "pedantic",
   "no-project-max-workers": "correctness",
   "no-scripts-directory": "restriction",
