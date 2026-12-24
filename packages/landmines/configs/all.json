@@ -24,6 +24,7 @@
     "landmines/no-imported-mutation": "error",
     "landmines/no-inline-hex-encoding": "warn",
     "landmines/no-parameter-branch": "error",
+    "landmines/no-parameterized-suite-setup": "error",
     "landmines/no-prefix-cluster": "warn",
     "landmines/no-project-max-workers": "error",
     "landmines/no-scripts-directory": "error",

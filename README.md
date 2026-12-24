@@ -77,20 +77,21 @@ Requires Oxlint 1.81 or later and Node 22.18 or later.
 
 ### Suspicious
 
-| Rule                         | What it stops                                                                                                                                                                                                                                                                                                                                                      |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `no-test-doubles`            | Replacing dependency behaviour in tests: module mocks, `vi.fn(impl)`, stubbed globals, patched prototypes, hand-written bindings and fake responses. Use the real implementation and MSW for the network. Observation-only spies are allowed.                                                                                                                      |
-| `no-fixed-sleep`             | Fixed real-time delays (`setTimeout`, `timers/promises`, `Bun.sleep`, `Bun.sleepSync`) in a test, hook or Storybook `play` function, directly or through a helper declared in the file or imported from a relative path, and Playwright's timed waits (`waitForTimeout`, `networkidle`) anywhere. Await the operation, a signal it emits or a web-first assertion. |
-| `no-unsignaled-poll`         | `expect.poll`, `vi.waitFor`, `vi.waitUntil` and Testing Library's imported `waitFor` on request recorders and spy state, and loops in test files that await until a clock deadline (`while (Date.now() < deadline)`), which race a deadline instead of awaiting an event.                                                                                          |
-| `no-shared-signal`           | An `AbortSignal.timeout` stored at module or `describe` scope of a test file, which starts counting at import so fixtures spend its budget, and one `AbortController` shared by a file's tests.                                                                                                                                                                    |
-| `no-flake-masking`           | Test retries and raised timeouts, per test, in Vitest and Playwright config, and through `jest.retryTimes`. A test that passes on rerun is a flake to fix.                                                                                                                                                                                                         |
-| `no-parameter-branch`        | Branching on a `test.each` or `test.for` case parameter to choose an expected value inside the test body. Put the expected value in the case table. Branching that only picks the `expect(…)` subject, and `test.for`'s fixture context, are allowed.                                                                                                              |
-| `no-imported-mutation`       | Assigning to, defining or deleting properties of an imported module's object (`env.X = …`, `Object.assign(env, …)`, `Reflect.deleteProperty(env, …)`) in test, fixture and test-utils files. Pass values through options, bindings or a scoped override such as `withEnv`.                                                                                         |
-| `no-elapsed-time-bound`      | Upper bounds on elapsed wall-clock time (`expect(Date.now() - start).toBeLessThan(…)`, or `end - start` between two clock reads in the test), which fail on a loaded runner. Fake timers exempt a test only while they fake `Date` or `performance`. Assert deadline ordering instead.                                                                             |
-| `no-cold-start-in-test`      | Spawning a process, browser, Miniflare or Wrangler runtime, or running a toolchain build, inside a test body or a test-scoped `test.extend` fixture, so the test timeout measures a cold start. Start it in `beforeAll` or a `{ scope: "worker" }` fixture.                                                                                                        |
-| `no-cold-import-in-test`     | A dynamic `import()` only a test reaches, directly or through a function imported from a relative module, so the test timeout measures a cold module load. Import it once at module scope or in `beforeAll`.                                                                                                                                                       |
-| `no-styling-class-assertion` | Asserting Tailwind colour or visibility classes in `*.browser.test.tsx`. Assert the accessible state they encode.                                                                                                                                                                                                                                                  |
-| `no-clipboard-read-text`     | `navigator.clipboard.readText()` in `*.browser.test.*` files, which share one clipboard across parallel files.                                                                                                                                                                                                                                                     |
+| Rule                           | What it stops                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `no-test-doubles`              | Replacing dependency behaviour in tests: module mocks, `vi.fn(impl)`, stubbed globals, patched prototypes, hand-written bindings and fake responses. Use the real implementation and MSW for the network. Observation-only spies are allowed.                                                                                                                      |
+| `no-fixed-sleep`               | Fixed real-time delays (`setTimeout`, `timers/promises`, `Bun.sleep`, `Bun.sleepSync`) in a test, hook or Storybook `play` function, directly or through a helper declared in the file or imported from a relative path, and Playwright's timed waits (`waitForTimeout`, `networkidle`) anywhere. Await the operation, a signal it emits or a web-first assertion. |
+| `no-unsignaled-poll`           | `expect.poll`, `vi.waitFor`, `vi.waitUntil` and Testing Library's imported `waitFor` on request recorders and spy state, and loops in test files that await until a clock deadline (`while (Date.now() < deadline)`), which race a deadline instead of awaiting an event.                                                                                          |
+| `no-shared-signal`             | An `AbortSignal.timeout` stored at module or `describe` scope of a test file, which starts counting at import so fixtures spend its budget, and one `AbortController` shared by a file's tests.                                                                                                                                                                    |
+| `no-flake-masking`             | Test retries and raised timeouts, per test, in Vitest and Playwright config, and through `jest.retryTimes`. A test that passes on rerun is a flake to fix.                                                                                                                                                                                                         |
+| `no-parameter-branch`          | Branching on a `test.each` or `test.for` case parameter to choose an expected value inside the test body. Put the expected value in the case table. Branching that only picks the `expect(…)` subject, and `test.for`'s fixture context, are allowed.                                                                                                              |
+| `no-imported-mutation`         | Assigning to, defining or deleting properties of an imported module's object (`env.X = …`, `Object.assign(env, …)`, `Reflect.deleteProperty(env, …)`) in test, fixture and test-utils files. Pass values through options, bindings or a scoped override such as `withEnv`.                                                                                         |
+| `no-elapsed-time-bound`        | Upper bounds on elapsed wall-clock time (`expect(Date.now() - start).toBeLessThan(…)`, or `end - start` between two clock reads in the test), which fail on a loaded runner. Fake timers exempt a test only while they fake `Date` or `performance`. Assert deadline ordering instead.                                                                             |
+| `no-cold-start-in-test`        | Spawning a process, browser, Miniflare or Wrangler runtime, or running a toolchain build, inside a test body or a test-scoped `test.extend` fixture, so the test timeout measures a cold start. Start it in `beforeAll` or a `{ scope: "worker" }` fixture.                                                                                                        |
+| `no-cold-import-in-test`       | A dynamic `import()` only a test reaches, directly or through a function imported from a relative module, so the test timeout measures a cold module load. Import it once at module scope or in `beforeAll`.                                                                                                                                                       |
+| `no-styling-class-assertion`   | Asserting Tailwind colour or visibility classes in `*.browser.test.tsx`. Assert the accessible state they encode.                                                                                                                                                                                                                                                  |
+| `no-clipboard-read-text`       | `navigator.clipboard.readText()` in `*.browser.test.*` files, which share one clipboard across parallel files.                                                                                                                                                                                                                                                     |
+| `no-parameterized-suite-setup` | Configured fixture builders (`builders`) called in a `beforeAll` or `beforeEach` hook of a `describe.each` or `describe.for` suite, so every case prepares the same fixture again.                                                                                                                                                                                 |
 
 `no-fixed-sleep` also reports sleeps in callbacks that run while the test
 waits, such as `act(async () => …)` or `.then(async () => …)`. Callbacks passed
@@ -149,6 +150,22 @@ counts only where that function is called. Tests and hooks are found by import
 binding, so `it as check` is checked and a module's own `it` is not. A
 container's `.start()` is reported when the container is built with `new` from
 `testcontainers` or `@testcontainers/*`, directly or through builder calls.
+
+`no-parameterized-suite-setup` reports nothing until you list the expensive
+fixture constructors and builders, by import specifier and export name (use
+`default` for a default export):
+
+```json
+{
+  "landmines/no-parameterized-suite-setup": [
+    "error",
+    { "builders": [{ "from": "./fixture", "name": "packedApp" }] }
+  ]
+}
+```
+
+It matches calls and `new` expressions written inside the hook, and a builder
+passed as the hook itself. It does not follow helpers that call a builder.
 
 `no-cold-start-in-test` recognises restarts of Wrangler's `createTestHarness`.
 Pass `harnessModules` to also cover modules that re-export it:
@@ -316,8 +333,9 @@ harnesses:
 `no-shared-signal`,
 `no-conditional-expect`, `no-parameter-branch`, `no-imported-mutation`,
 `no-cold-start-in-test`, `no-cold-import-in-test`,
-`no-styling-class-assertion`, `no-test-doubles`, `no-inline-hex-encoding` and
-`declared-test-inputs` accept a per-file allowlist with an exact count, so
+`no-parameterized-suite-setup`, `no-styling-class-assertion`,
+`no-test-doubles`, `no-inline-hex-encoding` and `declared-test-inputs`
+accept a per-file allowlist with an exact count, so
 you can adopt them in an existing codebase and ratchet down:
 
 ```json

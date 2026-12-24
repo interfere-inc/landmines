@@ -20,6 +20,7 @@ import { noGithubScripts } from "./rules/no-github-scripts.ts";
 import { noImportedMutation } from "./rules/no-imported-mutation.ts";
 import { noInlineHexEncoding } from "./rules/no-inline-hex-encoding.ts";
 import { noParameterBranch } from "./rules/no-parameter-branch.ts";
+import { noParameterizedSuiteSetup } from "./rules/no-parameterized-suite-setup.ts";
 import { noProjectMaxWorkers } from "./rules/no-project-max-workers.ts";
 import { noSelfContainerQuery } from "./rules/no-self-container-query.ts";
 import { noSharedSignal } from "./rules/no-shared-signal.ts";
@@ -56,6 +57,7 @@ const plugin = definePlugin({
     "no-imported-mutation": noImportedMutation,
     "no-inline-hex-encoding": noInlineHexEncoding,
     "no-parameter-branch": noParameterBranch,
+    "no-parameterized-suite-setup": noParameterizedSuiteSetup,
     "no-prefix-cluster": noPrefixCluster,
     "no-project-max-workers": noProjectMaxWorkers,
     "no-scripts-directory": noScriptsDirectory,

@@ -15,6 +15,7 @@
     "landmines/no-flake-masking": "error",
     "landmines/no-imported-mutation": "error",
     "landmines/no-parameter-branch": "error",
+    "landmines/no-parameterized-suite-setup": "error",
     "landmines/no-project-max-workers": "error",
     "landmines/no-self-container-query": "error",
     "landmines/no-shared-signal": "error",
