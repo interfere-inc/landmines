@@ -1,4 +1,4 @@
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parse } from "jsonc-parser";
 import { z } from "zod";
@@ -22,12 +22,18 @@ const manifestSchema = z.object({
     .optional(),
 });
 
+type Manifest = z.infer<typeof manifestSchema>;
+
 const extendsMarker = "$TURBO_EXTENDS$";
 const rootMarker = "$TURBO_ROOT$/";
 
 const declared = new Map<string, readonly string[]>();
 const closures = new Map<string, readonly string[]>();
 const workspaces = new Map<string, ReadonlyMap<string, string>>();
+const manifests = new Map<
+  string,
+  { modified: number | undefined; size: number | undefined; value: Manifest }
+>();
 
 function readJson(path: string) {
   const value: unknown = existsSync(path)
@@ -38,7 +44,29 @@ function readJson(path: string) {
 }
 
 export function manifest(directory: string) {
-  return manifestSchema.parse(readJson(join(directory, "package.json")) ?? {});
+  const path = join(directory, "package.json");
+  const stats = statSync(path, { throwIfNoEntry: false });
+  const cached = manifests.get(path);
+
+  if (
+    cached !== undefined &&
+    cached.modified === stats?.mtimeMs &&
+    cached.size === stats?.size
+  ) {
+    return cached.value;
+  }
+
+  const value = manifestSchema.parse(
+    stats === undefined ? {} : (parse(readFileSync(path, "utf8")) ?? {}),
+  );
+
+  manifests.set(path, {
+    modified: stats?.mtimeMs,
+    size: stats?.size,
+    value,
+  });
+
+  return value;
 }
 
 function workspaceDirectories(root: string) {

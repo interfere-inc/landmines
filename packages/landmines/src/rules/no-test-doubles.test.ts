@@ -571,6 +571,40 @@ test("rejects framework replacements in production paths", () => {
     lint('vi.mock("client");', false, "testing", undefined, "browser.ts")
       .status,
   ).toBe(1);
+
+  expect(
+    lint(
+      'import { mockIPC } from "@tauri-apps/api/mocks"; mockIPC(() => null);',
+      false,
+      "testing",
+      undefined,
+      "browser.ts",
+    ).status,
+  ).toBe(1);
+});
+
+test("reports a stale allowlist entry on a production file", () => {
+  const productionPath = "src/runtime/browser.ts";
+  const configuration = ruleConfiguration(
+    allowDirectory,
+    "testing/no-test-doubles",
+    {
+      allow: { [productionPath]: 1 },
+    },
+  );
+
+  const result = lint(
+    "export const value = 1;",
+    false,
+    "testing",
+    configuration,
+    productionPath,
+  );
+
+  expect(result.status).toBe(1);
+  expect(result.output).toContain(
+    `lower its no-test-doubles allowlist entry for ${productionPath}`,
+  );
 });
 
 test("rejects native type assertion aliases in TypeScript files", () => {

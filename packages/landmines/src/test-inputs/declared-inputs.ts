@@ -89,8 +89,8 @@ export const declaredTestInputs = defineRule({
     if (
       root === undefined ||
       root === directory ||
-      manifest(directory).scripts?.["test"] === undefined ||
-      !inScope(filename, directory)
+      !inScope(filename, directory) ||
+      manifest(directory).scripts?.["test"] === undefined
     ) {
       return allowedCount(context) > 0
         ? {

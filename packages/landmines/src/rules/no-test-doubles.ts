@@ -1,5 +1,11 @@
 import { defineRule } from "@oxlint/plugins";
-import type { ESTree, Scope, SourceCode, Variable } from "@oxlint/plugins";
+import type {
+  ESTree,
+  Scope,
+  SourceCode,
+  Variable,
+  Visitor,
+} from "@oxlint/plugins";
 import { z } from "zod";
 
 import { allowlistProperties, reportAllowed } from "../lib/allowlist.ts";
@@ -2153,6 +2159,12 @@ export const noTestDoubles = defineRule({
         context.filename.replaceAll("\\", "/"),
       );
 
+    const hasTauriMocks = source.ast.body.some(
+      (node) =>
+        node.type === "ImportDeclaration" &&
+        node.source.value === "@tauri-apps/api/mocks",
+    );
+
     const violations: ESTree.Node[] = [];
     const reportedBindings = new Set<ESTree.Node>();
 
@@ -2165,7 +2177,6 @@ export const noTestDoubles = defineRule({
       const object = castObject(node.expression);
 
       if (
-        testCode &&
         object !== null &&
         workersType(node.typeAnnotation) &&
         !object.properties.some(
@@ -2183,7 +2194,6 @@ export const noTestDoubles = defineRule({
 
     const implementsBinding = (node: ESTree.Class) => {
       if (
-        testCode &&
         (node.implements ?? []).some(
           ({ expression }) =>
             expression.type === "Identifier" &&
@@ -2197,170 +2207,67 @@ export const noTestDoubles = defineRule({
     const savedMembers: ESTree.VariableDeclarator[] = [];
     const assignments: ESTree.AssignmentExpression[] = [];
 
-    return {
-      TSAsExpression: castBinding,
-      TSSatisfiesExpression: castBinding,
-      TSTypeAssertion: castBinding,
-      ClassDeclaration: implementsBinding,
-      ClassExpression: implementsBinding,
-      VariableDeclarator(node) {
-        if (
-          testCode &&
-          node.id.type === "Identifier" &&
-          node.init?.type === "MemberExpression"
-        ) {
-          savedMembers.push(node);
-        }
-
-        if (testCode && node.id.type === "Identifier" && node.init) {
-          const annotation = node.id.typeAnnotation?.typeAnnotation;
-          const implementation = resolvedConstant(source, node.init);
-
-          if (
-            annotation &&
-            nativeFetchType(source, annotation) &&
-            rawResponse(source, implementation, true) &&
-            !reportedBindings.has(implementation)
-          ) {
-            reportedBindings.add(implementation);
-
-            violations.push(node.init);
-          }
-        }
-      },
+    const visitors: Visitor = {
       "Program:exit"(program) {
-        for (const assignment of assignments) {
-          const replacement = resolvedConstant(source, assignment.right);
+        if (testCode) {
+          for (const assignment of assignments) {
+            const replacement = resolvedConstant(source, assignment.right);
 
-          if (
-            assignment.left.type !== "MemberExpression" ||
-            (replacement.type !== "ArrowFunctionExpression" &&
-              replacement.type !== "FunctionExpression" &&
-              replacement.type !== "FunctionDeclaration")
-          ) {
-            continue;
-          }
-
-          const property = propertyName(source, assignment.left);
-          const { object } = assignment.left;
-
-          if (
-            workerBinding(source, assignment.left) ||
-            protectedProperties(source, object)?.has(property ?? "") ||
-            (property?.startsWith("on") &&
-              (globalObject(source, object) ||
-                nativePropertyPath(source, object) === "document"))
-          ) {
-            continue;
-          }
-
-          const saved = savedMembers.some((declaration) => {
             if (
-              declaration.id.type !== "Identifier" ||
-              !declaration.init ||
-              declaration.range[0] >= assignment.range[0] ||
-              !sameMember(source, declaration.init, assignment.left)
+              assignment.left.type !== "MemberExpression" ||
+              (replacement.type !== "ArrowFunctionExpression" &&
+                replacement.type !== "FunctionExpression" &&
+                replacement.type !== "FunctionDeclaration")
             ) {
-              return false;
+              continue;
             }
 
-            const variable = lexicalVariable(source, declaration.id);
+            const property = propertyName(source, assignment.left);
+            const { object } = assignment.left;
 
-            return (
-              variable !== null &&
-              initializedOnce(variable) &&
-              !delegatesSavedMember(source, replacement, variable) &&
-              assignments.some(
-                (restore) =>
-                  restore.range[0] > assignment.range[0] &&
-                  restore.right.type === "Identifier" &&
-                  lexicalVariable(source, restore.right) === variable &&
-                  sameMember(source, restore.left, assignment.left),
-              )
-            );
-          });
+            if (
+              workerBinding(source, assignment.left) ||
+              protectedProperties(source, object)?.has(property ?? "") ||
+              (property?.startsWith("on") &&
+                (globalObject(source, object) ||
+                  nativePropertyPath(source, object) === "document"))
+            ) {
+              continue;
+            }
 
-          if (saved) {
-            violations.push(assignment);
+            const saved = savedMembers.some((declaration) => {
+              if (
+                declaration.id.type !== "Identifier" ||
+                !declaration.init ||
+                declaration.range[0] >= assignment.range[0] ||
+                !sameMember(source, declaration.init, assignment.left)
+              ) {
+                return false;
+              }
+
+              const variable = lexicalVariable(source, declaration.id);
+
+              return (
+                variable !== null &&
+                initializedOnce(variable) &&
+                !delegatesSavedMember(source, replacement, variable) &&
+                assignments.some(
+                  (restore) =>
+                    restore.range[0] > assignment.range[0] &&
+                    restore.right.type === "Identifier" &&
+                    lexicalVariable(source, restore.right) === variable &&
+                    sameMember(source, restore.left, assignment.left),
+                )
+              );
+            });
+
+            if (saved) {
+              violations.push(assignment);
+            }
           }
         }
 
         reportAllowed(context, program, violations, "replacement");
-      },
-      NewExpression(node) {
-        if (!testCode || !knockConstructor(source, node.callee)) {
-          return;
-        }
-
-        const [options] = node.arguments;
-
-        if (!options || options.type === "SpreadElement") {
-          return;
-        }
-
-        for (const value of localResults(source, options)) {
-          const transport = effectiveOption(source, value, "fetch");
-
-          if (
-            transport !== null &&
-            transport !== false &&
-            rawResponse(source, transport, true)
-          ) {
-            const implementation = resolvedConstant(source, transport);
-
-            if (!reportedBindings.has(implementation)) {
-              reportedBindings.add(implementation);
-
-              violations.push(transport);
-            }
-
-            break;
-          }
-        }
-      },
-      ObjectExpression(node) {
-        if (
-          node.parent.type === "CallExpression" &&
-          cloudflareImport(
-            source,
-            invokedFunction(source, node.parent).callee,
-            "withEnv",
-          )
-        ) {
-          return;
-        }
-
-        if (
-          testCode &&
-          node.properties.some(
-            (property) =>
-              property.type === "SpreadElement" &&
-              workerBinding(source, property.argument),
-          ) &&
-          containsFunction(source, node) &&
-          !reportedBindings.has(node)
-        ) {
-          reportedBindings.add(node);
-
-          violations.push(node);
-        }
-      },
-      Property(node) {
-        if (!vitestConfig) {
-          return;
-        }
-
-        const key =
-          !node.computed && node.key.type === "Identifier"
-            ? node.key.name
-            : literalKey(source, node.key);
-
-        if (
-          (key === "outboundService" && rawResponse(source, node.value)) ||
-          (key === "serviceBindings" && rawServiceBindings(source, node.value))
-        ) {
-          violations.push(node);
-        }
       },
       CallExpression(node) {
         const { callee, args } = invokedFunction(source, node);
@@ -2394,7 +2301,7 @@ export const noTestDoubles = defineRule({
 
         const replacement = replacementMethod(source, callee);
 
-        if (tauriMockImport(source, callee)) {
+        if (hasTauriMocks && tauriMockImport(source, callee)) {
           violations.push(node);
         }
 
@@ -2420,52 +2327,48 @@ export const noTestDoubles = defineRule({
           violations.push(node);
         }
 
+        if (!testCode) {
+          return;
+        }
+
         const mutation = nativePropertyPath(source, callee);
+        const [target] = args;
+        let candidates: typeof args = [];
 
-        if (testCode) {
-          const [target] = args;
-          let candidates: typeof args = [];
+        if (cloudflareImport(source, callee, "withEnv")) {
+          candidates = args.slice(0, 1);
+        } else if (target && workerBinding(source, target)) {
+          switch (mutation) {
+            case "Object.assign": {
+              candidates = args.slice(1);
 
-          if (cloudflareImport(source, callee, "withEnv")) {
-            candidates = args.slice(0, 1);
-          } else if (target && workerBinding(source, target)) {
-            switch (mutation) {
-              case "Object.assign": {
-                candidates = args.slice(1);
-
-                break;
-              }
-              case "Object.defineProperty":
-              case "Reflect.defineProperty":
-              case "Reflect.set": {
-                candidates = args.slice(2, 3);
-
-                break;
-              }
-              case "Object.defineProperties": {
-                candidates = args.slice(1, 2);
-
-                break;
-              }
-              default: {
-                break;
-              }
+              break;
             }
-          }
+            case "Object.defineProperty":
+            case "Reflect.defineProperty":
+            case "Reflect.set": {
+              candidates = args.slice(2, 3);
 
-          if (
-            candidates.some((value) => value && containsFunction(source, value))
-          ) {
-            violations.push(node);
+              break;
+            }
+            case "Object.defineProperties": {
+              candidates = args.slice(1, 2);
+
+              break;
+            }
+            default: {
+              break;
+            }
           }
         }
 
         if (
-          testCode &&
-          mutation !== null &&
-          args[0] !== null &&
-          args[0] !== undefined
+          candidates.some((value) => value && containsFunction(source, value))
         ) {
+          violations.push(node);
+        }
+
+        if (mutation !== null && args[0] !== null && args[0] !== undefined) {
           const properties = protectedProperties(source, args[0]);
 
           if (!properties) {
@@ -2505,9 +2408,97 @@ export const noTestDoubles = defineRule({
           }
         }
       },
-      UnaryExpression(node) {
+    };
+
+    if (testCode) {
+      visitors.TSAsExpression = castBinding;
+      visitors.TSSatisfiesExpression = castBinding;
+      visitors.TSTypeAssertion = castBinding;
+      visitors.ClassDeclaration = implementsBinding;
+      visitors.ClassExpression = implementsBinding;
+      visitors.VariableDeclarator = (node) => {
         if (
-          testCode &&
+          node.id.type === "Identifier" &&
+          node.init?.type === "MemberExpression"
+        ) {
+          savedMembers.push(node);
+        }
+
+        if (node.id.type === "Identifier" && node.init) {
+          const annotation = node.id.typeAnnotation?.typeAnnotation;
+          const implementation = resolvedConstant(source, node.init);
+
+          if (
+            annotation &&
+            nativeFetchType(source, annotation) &&
+            rawResponse(source, implementation, true) &&
+            !reportedBindings.has(implementation)
+          ) {
+            reportedBindings.add(implementation);
+
+            violations.push(node.init);
+          }
+        }
+      };
+      visitors.NewExpression = (node) => {
+        if (!knockConstructor(source, node.callee)) {
+          return;
+        }
+
+        const [options] = node.arguments;
+
+        if (!options || options.type === "SpreadElement") {
+          return;
+        }
+
+        for (const value of localResults(source, options)) {
+          const transport = effectiveOption(source, value, "fetch");
+
+          if (
+            transport !== null &&
+            transport !== false &&
+            rawResponse(source, transport, true)
+          ) {
+            const implementation = resolvedConstant(source, transport);
+
+            if (!reportedBindings.has(implementation)) {
+              reportedBindings.add(implementation);
+
+              violations.push(transport);
+            }
+
+            break;
+          }
+        }
+      };
+      visitors.ObjectExpression = (node) => {
+        if (
+          node.parent.type === "CallExpression" &&
+          cloudflareImport(
+            source,
+            invokedFunction(source, node.parent).callee,
+            "withEnv",
+          )
+        ) {
+          return;
+        }
+
+        if (
+          node.properties.some(
+            (property) =>
+              property.type === "SpreadElement" &&
+              workerBinding(source, property.argument),
+          ) &&
+          containsFunction(source, node) &&
+          !reportedBindings.has(node)
+        ) {
+          reportedBindings.add(node);
+
+          violations.push(node);
+        }
+      };
+      visitors.UnaryExpression = (node) => {
+        if (
           node.operator === "delete" &&
           node.argument.type === "MemberExpression" &&
           protectedProperties(source, node.argument.object)?.has(
@@ -2516,12 +2507,8 @@ export const noTestDoubles = defineRule({
         ) {
           violations.push(node);
         }
-      },
-      AssignmentExpression(node) {
-        if (!testCode) {
-          return;
-        }
-
+      };
+      visitors.AssignmentExpression = (node) => {
         if (node.operator === "=") {
           assignments.push(node);
         }
@@ -2546,7 +2533,25 @@ export const noTestDoubles = defineRule({
         ) {
           violations.push(node);
         }
-      },
-    };
+      };
+    }
+
+    if (vitestConfig) {
+      visitors.Property = (node) => {
+        const key =
+          !node.computed && node.key.type === "Identifier"
+            ? node.key.name
+            : literalKey(source, node.key);
+
+        if (
+          (key === "outboundService" && rawResponse(source, node.value)) ||
+          (key === "serviceBindings" && rawServiceBindings(source, node.value))
+        ) {
+          violations.push(node);
+        }
+      };
+    }
+
+    return visitors;
   },
 });
