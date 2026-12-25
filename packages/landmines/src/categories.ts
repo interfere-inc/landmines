@@ -27,6 +27,7 @@ export const categories = {
   "no-github-scripts": "restriction",
   "no-imported-mutation": "suspicious",
   "no-inline-hex-encoding": "style",
+  "no-locator-action-in-fake-time-window": "suspicious",
   "no-parameter-branch": "suspicious",
   "no-prefix-cluster": "pedantic",
   "no-project-max-workers": "correctness",
