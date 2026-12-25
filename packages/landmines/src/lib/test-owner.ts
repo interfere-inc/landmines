@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import {
   basename,
   dirname,
@@ -18,6 +18,8 @@ import {
   traverse,
 } from "@babel/types";
 import type { Node } from "@babel/types";
+
+import { nearestPackageRoot } from "./project-path.ts";
 
 export interface ModuleImport {
   specifier: string;
@@ -117,10 +119,25 @@ export function resolveSource(importer: string, specifier: string) {
     : undefined;
 }
 
+const fileImportsCache = new Map<
+  string,
+  {
+    modified: number;
+    size: number;
+    imports: readonly ModuleImport[] | undefined;
+  }
+>();
+
 export function packageDirectory(directory: string) {
+  const found = nearestPackageRoot(directory);
+
+  if (found !== null) {
+    return found;
+  }
+
   let current = directory;
 
-  while (!existsSync(join(current, "package.json"))) {
+  while (true) {
     const parent = dirname(current);
 
     if (parent === current) {
@@ -129,11 +146,19 @@ export function packageDirectory(directory: string) {
 
     current = parent;
   }
-
-  return current;
 }
 
 export function fileImports(filename: string) {
+  const stats = statSync(filename, { throwIfNoEntry: false });
+
+  if (stats !== undefined) {
+    const cached = fileImportsCache.get(filename);
+
+    if (cached?.modified === stats.mtimeMs && cached.size === stats.size) {
+      return cached.imports;
+    }
+  }
+
   const imports: ModuleImport[] = [];
 
   let file;
@@ -145,6 +170,14 @@ export function fileImports(filename: string) {
     });
   } catch (error) {
     if (error instanceof SyntaxError) {
+      if (stats !== undefined) {
+        fileImportsCache.set(filename, {
+          modified: stats.mtimeMs,
+          size: stats.size,
+          imports: undefined,
+        });
+      }
+
       return;
     }
 
@@ -210,6 +243,14 @@ export function fileImports(filename: string) {
       });
     }
   });
+
+  if (stats !== undefined) {
+    fileImportsCache.set(filename, {
+      modified: stats.mtimeMs,
+      size: stats.size,
+      imports,
+    });
+  }
 
   return imports;
 }
@@ -294,7 +335,8 @@ export function testOwner(
   imports: readonly ModuleImport[],
 ) {
   const filename = canonicalFilename(testFilename);
-  const directory = packageDirectory(dirname(filename));
+  const testDirectory = dirname(filename);
+  const directory = packageDirectory(testDirectory);
   const source = join(directory, "src");
   const visited = new Set<string>([filename]);
   const local = new Set<string>();
@@ -356,7 +398,10 @@ export function testOwner(
         ambiguousOwners.add(owner);
       }
 
-      if (!isCompanion(imported) && isOwnedTest(filename, dirname(imported))) {
+      if (
+        !isCompanion(imported) &&
+        isOwnedDirectory(testDirectory, dirname(imported))
+      ) {
         addSubject(imported);
       }
     }
@@ -381,7 +426,7 @@ export function testOwner(
   );
 
   const ownedCompanions = companions.filter((target) =>
-    isOwnedTest(filename, companionDirectory(target, source)),
+    isOwnedDirectory(testDirectory, companionDirectory(target, source)),
   );
 
   for (const target of resolved.filter(
@@ -403,14 +448,16 @@ export function testOwner(
 
   for (const owner of inferredOwners) {
     if (
-      isOwnedTest(filename, owner) ||
+      isOwnedDirectory(testDirectory, owner) ||
       (!ambiguousOwners.has(owner) && !packageHarness)
     ) {
       local.add(owner);
     }
   }
 
-  const owned = [...local].find((owner) => isOwnedTest(filename, owner));
+  const owned = [...local].find((owner) =>
+    isOwnedDirectory(testDirectory, owner),
+  );
 
   if (owned !== undefined) {
     return owned;
@@ -433,10 +480,12 @@ export function testOwner(
   return owner !== source && local.has(owner) ? owner : undefined;
 }
 
-export function isOwnedTest(filename: string, owner: string) {
-  const location = relative(owner, dirname(canonicalFilename(filename))).split(
-    sep,
-  );
+function isOwnedDirectory(directory: string, owner: string) {
+  const location = relative(owner, directory).split(sep);
 
   return location[0] === "" || testDirectories.has(location[0] ?? "");
+}
+
+export function isOwnedTest(filename: string, owner: string) {
+  return isOwnedDirectory(dirname(canonicalFilename(filename)), owner);
 }

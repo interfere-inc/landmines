@@ -35,13 +35,18 @@ function nearest(
   return found;
 }
 
+export function nearestGitRoot(directory: string) {
+  return nearest(directory, ".git", gitRoots);
+}
+
+export function nearestPackageRoot(directory: string) {
+  return nearest(directory, "package.json", packageRoots);
+}
+
 export function projectRoot(path: string) {
   const directory = dirname(path);
 
-  return (
-    nearest(directory, ".git", gitRoots) ??
-    nearest(directory, "package.json", packageRoots)
-  );
+  return nearestGitRoot(directory) ?? nearestPackageRoot(directory);
 }
 
 export function projectSegments(path: string) {
