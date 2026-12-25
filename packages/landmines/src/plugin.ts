@@ -19,6 +19,7 @@ import { noFlakeMasking } from "./rules/no-flake-masking.ts";
 import { noGithubScripts } from "./rules/no-github-scripts.ts";
 import { noImportedMutation } from "./rules/no-imported-mutation.ts";
 import { noInlineHexEncoding } from "./rules/no-inline-hex-encoding.ts";
+import { noLocatorActionInFakeTimeWindow } from "./rules/no-locator-action-in-fake-time-window.ts";
 import { noParameterBranch } from "./rules/no-parameter-branch.ts";
 import { noProjectMaxWorkers } from "./rules/no-project-max-workers.ts";
 import { noSelfContainerQuery } from "./rules/no-self-container-query.ts";
@@ -55,6 +56,7 @@ const plugin = definePlugin({
     "no-github-scripts": noGithubScripts,
     "no-imported-mutation": noImportedMutation,
     "no-inline-hex-encoding": noInlineHexEncoding,
+    "no-locator-action-in-fake-time-window": noLocatorActionInFakeTimeWindow,
     "no-parameter-branch": noParameterBranch,
     "no-prefix-cluster": noPrefixCluster,
     "no-project-max-workers": noProjectMaxWorkers,
