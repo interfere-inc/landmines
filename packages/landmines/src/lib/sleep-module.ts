@@ -2,6 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import type { ESTree } from "@oxlint/plugins";
 import { parse } from "@babel/parser";
 
+import { jsxPlugins } from "./jsx-plugins.ts";
 import { importedTimer, sleepsInHelper, timerModules } from "./sleep.ts";
 import type { TimerBinding } from "./sleep.ts";
 import { resolveImport } from "./test-owner.ts";
@@ -28,11 +29,7 @@ function parseModule(filename: string) {
   try {
     const { program } = parse(readFileSync(filename, "utf8"), {
       sourceType: "module",
-      plugins: [
-        "estree",
-        "typescript",
-        ...(/\.[cm]?ts$/u.test(filename) ? [] : (["jsx"] as const)),
-      ],
+      plugins: ["estree", "typescript", ...jsxPlugins(filename)],
     });
 
     return isProgram(program) ? program : null;

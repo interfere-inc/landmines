@@ -94,6 +94,22 @@ export const readPolicy = () => readFileSync(new URL("../../../iac/other/fixture
 `,
   );
 
+  writeFileSync(
+    join(root, "pkgs/app/src/generic-helper.ts"),
+    `import { readFileSync } from "node:fs";
+export const identity = <T>(value: T) => value;
+export const readGeneric = () => readFileSync(new URL("../../../iac/other/generic.json", import.meta.url));
+`,
+  );
+
+  writeFileSync(
+    join(root, "pkgs/app/src/view-helper.tsx"),
+    `import { readFileSync } from "node:fs";
+export const view = <div>ready</div>;
+export const readView = () => readFileSync(new URL("../../../iac/other/view.json", import.meta.url));
+`,
+  );
+
   mkdirSync(join(root, "pkgs/routes/app/demo/embed.js"), { recursive: true });
 
   writeFileSync(
@@ -201,6 +217,14 @@ test.each([
     ["iac/other/default.json"],
   ],
   ['import "./module-helper.js";', ["iac/other/module.json"]],
+  [
+    'import { readGeneric } from "./generic-helper.ts"; readGeneric();',
+    ["iac/other/generic.json"],
+  ],
+  [
+    'import { readView } from "./view-helper.tsx"; readView();',
+    ["iac/other/view.json"],
+  ],
 ])("reports a read inside an imported local helper: %s", (code, paths) => {
   expect(lint(code)).toStrictEqual(paths);
 });

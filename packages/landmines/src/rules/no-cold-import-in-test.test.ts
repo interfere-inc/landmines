@@ -25,6 +25,8 @@ for (const [name, code] of Object.entries({
     'export default {\n  async fetch(request: Request) {\n    const { pathname } = new URL(request.url);\n\n    if (pathname === "/report") {\n      const { build } = await import("./report");\n\n      return Response.json(build());\n    }\n\n    return new Response("ok");\n  },\n  ping() {\n    return "pong";\n  },\n} satisfies ExportedHandler;\n',
   "lazy.ts":
     'async function inner() {\n  return import("./chart.ts");\n}\n\nexport async function load() {\n  return import("./report");\n}\n\nexport const draw = () => inner();\n\nexport const handlers = {\n  report: async () => import(`./report`),\n};\n\nexport function missing() {\n  return import("./missing");\n}\n',
+  "generic.ts":
+    'export const identity = <T>(value: T) => value;\n\nexport async function load() {\n  return import("./report");\n}\n',
   "eager.ts":
     'import { build } from "./report";\n\nexport default {\n  async fetch() {\n    const { build: lazy } = await import("./report");\n\n    return lazy === build;\n  },\n};\n',
 })) {
@@ -154,6 +156,7 @@ const request = 'new Request("https://example.test/report")';
 test.each([
   `import worker from "./worker"; test("x", async () => { await worker.fetch(${request}); });`,
   'import { load } from "./lazy"; test("x", async () => { await load(); });',
+  'import { load } from "./generic.ts"; test("x", async () => { await load(); });',
   'import * as lazy from "./lazy.ts"; test("x", async () => { await lazy.load(); });',
   'import { draw } from "./lazy"; test("x", async () => { await draw(); });',
   'import { handlers } from "./lazy"; test("x", async () => { await handlers.report(); });',

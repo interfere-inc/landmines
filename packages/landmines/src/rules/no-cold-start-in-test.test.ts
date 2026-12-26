@@ -46,6 +46,12 @@ const helpers = {
   "object.ts":
     'import { build } from "vite";\n\nexport default {\n  async bundle() {\n    await build({});\n  },\n  name: "app",\n} satisfies Record<string, unknown>;\n',
   "broken.ts": "export function start( {",
+  "generic.ts":
+    'import { spawnSync } from "node:child_process";\n\nexport const identity = <T>(value: T) => value;\n\nexport function boot() {\n  return spawnSync("node");\n}\n',
+  "cast.ts":
+    'import { spawnSync } from "node:child_process";\n\nexport function boot(value: unknown) {\n  return spawnSync(<string>value);\n}\n',
+  "view.tsx":
+    'import { spawnSync } from "node:child_process";\n\nexport const view = <div>ready</div>;\n\nexport function boot() {\n  return spawnSync("node");\n}\n',
   "container.ts":
     'import { GenericContainer } from "testcontainers";\n\nexport async function database() {\n  return new GenericContainer("postgres").withExposedPorts(5432).start();\n}\n\nconst cardContainer = { start() { return 1; } };\n\nexport function card() {\n  return cardContainer.start();\n}\n',
 };
@@ -340,6 +346,17 @@ test.each([
 ])("reports a start behind a helper from a local module: %s", (code) => {
   expect(localMessages(code)).toStrictEqual(["cold"]);
 });
+
+test.each(["./generic.ts", "./cast.ts", "./view.tsx"])(
+  "follows a helper written in TypeScript syntax: %s",
+  (specifier) => {
+    expect(
+      localMessages(
+        `import { boot } from "${specifier}"; test("x", () => { boot(); });`,
+      ),
+    ).toStrictEqual(["cold"]);
+  },
+);
 
 test("reports a local module's start in a test-scoped fixture", () => {
   expect(
