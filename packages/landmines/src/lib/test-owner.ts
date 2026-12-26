@@ -133,13 +133,16 @@ export function packageDirectory(directory: string) {
   return current;
 }
 
-export function fileImports(filename: string) {
+export function fileImports(
+  filename: string,
+  text = readFileSync(filename, "utf8"),
+) {
   const imports: ModuleImport[] = [];
 
   let file;
 
   try {
-    file = parse(readFileSync(filename, "utf8"), {
+    file = parse(text, {
       sourceType: "unambiguous",
       plugins: ["typescript", "jsx"],
     });
@@ -223,7 +226,7 @@ function companionDirectory(filename: string, source: string) {
     : join(source, ...parts.slice(0, support));
 }
 
-function canonicalFilename(filename: string) {
+export function canonicalFilename(filename: string) {
   let current = resolvePath(filename);
   const missing: string[] = [];
 
@@ -276,7 +279,7 @@ export function packageSources(
   testFilename: string,
   imports: readonly ModuleImport[],
 ) {
-  const filename = realpathSync(testFilename);
+  const filename = canonicalFilename(testFilename);
   const directory = packageDirectory(dirname(filename));
 
   return localModules(filename, directory, imports).filter(

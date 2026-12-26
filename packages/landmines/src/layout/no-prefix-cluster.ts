@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, relative } from "node:path";
 import { defineRule } from "@oxlint/plugins";
 
@@ -136,7 +136,7 @@ export const noPrefixCluster = defineRule({
         const filename = context.physicalFilename.replaceAll("\\", "/");
         const directory = dirname(filename);
 
-        if (routes.test(directory)) {
+        if (routes.test(directory) || !existsSync(directory)) {
           return;
         }
 

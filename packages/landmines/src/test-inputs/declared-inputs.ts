@@ -1,4 +1,3 @@
-import { realpathSync } from "node:fs";
 import {
   basename,
   dirname,
@@ -11,7 +10,7 @@ import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
 import { allowedCount, allowlistSchema } from "../lib/allowlist.ts";
-import { packageDirectory } from "../lib/test-owner.ts";
+import { canonicalFilename, packageDirectory } from "../lib/test-owner.ts";
 import {
   callName,
   commandArguments,
@@ -82,7 +81,7 @@ export const declaredTestInputs = defineRule({
     },
   },
   create(context) {
-    const filename = realpathSync(context.physicalFilename);
+    const filename = canonicalFilename(context.physicalFilename);
     const directory = packageDirectory(dirname(filename));
     const root = repositoryRoot(directory);
 

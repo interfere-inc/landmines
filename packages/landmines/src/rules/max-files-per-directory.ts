@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { defineRule } from "@oxlint/plugins";
 
@@ -37,6 +37,10 @@ export const maxFilesPerDirectory = defineRule({
         }
 
         const directory = dirname(filename);
+
+        if (!existsSync(directory)) {
+          return;
+        }
 
         const siblings = readdirSync(directory, { withFileTypes: true })
           .filter(

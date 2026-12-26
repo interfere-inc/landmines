@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { defineRule } from "@oxlint/plugins";
 
@@ -28,7 +28,7 @@ const crossFunctionalSource = [
   /import\s*\{[^}]*\bexports\b[^}]*\}\s*from\s*["']cloudflare:workers["']/u,
 ];
 
-const unitTests = new Map<string, boolean>();
+const savedUnitTests = new Map<string, boolean>();
 
 function testDirectory(filename: string) {
   const root = packageDirectory(dirname(filename));
@@ -41,14 +41,16 @@ function testDirectory(filename: string) {
   return index === -1 ? undefined : join(root, ...parts.slice(0, index + 1));
 }
 
-function isCrossFunctional(filename: string, extra: readonly RegExp[]) {
+function isCrossFunctional(
+  filename: string,
+  text: string,
+  extra: readonly RegExp[],
+) {
   const name = basename(filename);
 
   const parts = relative(packageDirectory(dirname(filename)), filename).split(
     sep,
   );
-
-  const text = readFileSync(filename, "utf8");
 
   return (
     parts.includes("e2e") ||
@@ -60,21 +62,24 @@ function isCrossFunctional(filename: string, extra: readonly RegExp[]) {
   );
 }
 
-function isUnitTest(filename: string, extra: readonly RegExp[]) {
-  const known = unitTests.get(filename);
+function isUnitTest(filename: string, text: string, extra: readonly RegExp[]) {
+  const imports = isCrossFunctional(filename, text, extra)
+    ? undefined
+    : fileImports(filename, text);
+
+  return imports !== undefined && packageSources(filename, imports).length > 0;
+}
+
+function isSavedUnitTest(filename: string, extra: readonly RegExp[]) {
+  const known = savedUnitTests.get(filename);
 
   if (known !== undefined) {
     return known;
   }
 
-  const imports = isCrossFunctional(filename, extra)
-    ? undefined
-    : fileImports(filename);
+  const unit = isUnitTest(filename, readFileSync(filename, "utf8"), extra);
 
-  const unit =
-    imports !== undefined && packageSources(filename, imports).length > 0;
-
-  unitTests.set(filename, unit);
+  savedUnitTests.set(filename, unit);
 
   return unit;
 }
@@ -133,7 +138,7 @@ export const testDirOnlyCrossFunctional = defineRule({
           ) ?? [];
 
         if (allowed === undefined) {
-          if (isUnitTest(filename, extra)) {
+          if (isUnitTest(filename, context.sourceCode.text, extra)) {
             context.report({
               node: program,
               messageId: "unit",
@@ -141,6 +146,10 @@ export const testDirOnlyCrossFunctional = defineRule({
             });
           }
 
+          return;
+        }
+
+        if (!existsSync(directory)) {
           return;
         }
 
@@ -157,7 +166,11 @@ export const testDirOnlyCrossFunctional = defineRule({
           return;
         }
 
-        const count = tests.filter((test) => isUnitTest(test, extra)).length;
+        const count = tests.filter((test) =>
+          test === filename
+            ? isUnitTest(test, context.sourceCode.text, extra)
+            : isSavedUnitTest(test, extra),
+        ).length;
 
         const data = {
           directory: entry,
