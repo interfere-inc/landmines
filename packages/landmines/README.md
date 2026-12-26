@@ -114,7 +114,10 @@ import aliases (`it as check`, `defineConfig as config`) and namespace members,
 and reads an options object or callback bound to a `const`. Test APIs count when
 they are globals or imported from `vitest`, `@jest/globals`, `@playwright/test`
 or `bun:test`, or when `test` is imported from a Playwright fixtures module; a
-`describe` or `it` imported from another local module is left alone.
+`describe` or `it` imported from another local module is left alone. Options
+under a `test` key count in `vite.*` and `vitest.*` files, inside `defineConfig`,
+`defineProject`, `defineWorkspace` and `mergeConfig` calls, and in files that
+import from `vite`, `vite-plus`, `vitest/config` or `vitest/node`.
 
 `no-unsignaled-poll` and `no-shared-signal` check loops and signals in
 `*.test.*`, `*.spec.*`, `*.e2e.*`, `*.fixture.*` and `*.test-utils.*` files and

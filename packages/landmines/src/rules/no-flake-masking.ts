@@ -15,6 +15,16 @@ const testModules = new Set([
   "bun:test",
 ]);
 
+const configFile = /(?:^|\/)vite(?:st)?\.[^/]+$/u;
+const configModule = /^(?:vite|vite-plus|vitest\/(?:config|node))$/u;
+
+const configFunctions = new Set([
+  "defineConfig",
+  "defineProject",
+  "defineWorkspace",
+  "mergeConfig",
+]);
+
 function keyName(property: ESTree.Node) {
   if (property.type !== "Property" || property.computed) {
     return null;
@@ -132,6 +142,34 @@ function testIdentifier(source: SourceCode, node: ESTree.Node) {
     testFunctions.has(testCallName(source, node) ?? "") &&
     testBinding(source, node)
   );
+}
+
+function vitestConfig(source: SourceCode, filename: string, node: ESTree.Node) {
+  if (
+    configFile.test(filename.replaceAll("\\", "/")) ||
+    source.ast.body.some(
+      (statement) =>
+        statement.type === "ImportDeclaration" &&
+        configModule.test(statement.source.value),
+    )
+  ) {
+    return true;
+  }
+
+  for (
+    let current: ESTree.Node | null = node.parent;
+    current;
+    current = current.parent
+  ) {
+    if (
+      current.type === "CallExpression" &&
+      configFunctions.has(testCallName(source, current.callee) ?? "")
+    ) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function unwrap(node: ESTree.Node) {
@@ -483,7 +521,10 @@ export const noFlakeMasking = defineRule({
         reportAllowed(context, program, timeouts, "timeout");
       },
       Property(node) {
-        if (keyName(node) === "test") {
+        if (
+          keyName(node) === "test" &&
+          vitestConfig(source, context.filename, node)
+        ) {
           inspect(node.value, configTimeouts);
         }
       },
