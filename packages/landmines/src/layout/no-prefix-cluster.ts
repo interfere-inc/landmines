@@ -3,6 +3,7 @@ import { basename, dirname, relative } from "node:path";
 import { defineRule } from "@oxlint/plugins";
 
 import { allowlistSchema } from "../lib/allowlist.ts";
+import { lintIgnores } from "../lib/lint-ignores.ts";
 import { isGeneratedPath } from "../lib/size-policy.ts";
 import { allowances, isEntryFor } from "./allowance.ts";
 
@@ -145,19 +146,6 @@ export const noPrefixCluster = defineRule({
           .map((entry) => entry.name)
           .toSorted();
 
-        const reporter = files.find(
-          (file) =>
-            lintedFile.test(file) &&
-            !/\.d\.[cm]?ts$/u.test(file) &&
-            !isGeneratedPath(file),
-        );
-
-        if (reporter !== basename(filename)) {
-          return;
-        }
-
-        const counts = clusters(directory, files);
-
         const listed = new Map(
           allowances(context).flatMap(([entry, allowed]) => {
             const stem = /(?<stem>[^/]+)-\*$/u.exec(entry)?.groups?.["stem"];
@@ -168,6 +156,26 @@ export const noPrefixCluster = defineRule({
               : [];
           }),
         );
+
+        if (listed.size === 0 && clusters(directory, files).size === 0) {
+          return;
+        }
+
+        const ignored = lintIgnores(directory);
+        const linted = files.filter((file) => !ignored(`${directory}/${file}`));
+
+        const reporter = linted.find(
+          (file) =>
+            lintedFile.test(file) &&
+            !/\.d\.[cm]?ts$/u.test(file) &&
+            !isGeneratedPath(file),
+        );
+
+        if (reporter !== basename(filename)) {
+          return;
+        }
+
+        const counts = clusters(directory, linted);
 
         for (const stem of new Set([...counts.keys(), ...listed.keys()])) {
           const count = counts.get(stem) ?? 0;

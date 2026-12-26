@@ -184,3 +184,16 @@ export function lintIgnores(directory: string) {
     return ignored;
   };
 }
+
+export function notIgnored() {
+  const ignores = new Map<string, ReturnType<typeof lintIgnores>>();
+
+  return (file: string) => {
+    const directory = dirname(file);
+    const ignored = ignores.get(directory) ?? lintIgnores(directory);
+
+    ignores.set(directory, ignored);
+
+    return !ignored(file);
+  };
+}

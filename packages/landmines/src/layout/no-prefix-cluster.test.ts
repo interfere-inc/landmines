@@ -82,3 +82,36 @@ test("no-prefix-cluster holds an allowlist entry to its exact count", () => {
     "remove its no-prefix-cluster allowlist entry",
   );
 });
+
+test.each([
+  [".gitignore", "a-local.ts\n"],
+  [".oxlintrc.json", JSON.stringify({ ignorePatterns: ["**/a-local.ts"] })],
+])(
+  "no-prefix-cluster reports a cluster behind a first file ignored by %s",
+  (name, content) => {
+    const diagnostics = lintLayout(root, "no-prefix-cluster", {
+      [name]: content,
+      "flat/a-local.ts": module,
+      ...cluster("flat", "trace", ["row", "list", "header"]),
+    });
+
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.file).toBe("flat/trace-header.ts");
+    expect(diagnostics[0]?.message).toContain("3 modules in");
+  },
+);
+
+test("no-prefix-cluster does not count ignored modules", () => {
+  const diagnostics = lintLayout(
+    root,
+    "no-prefix-cluster",
+    {
+      ".gitignore": "*-local.ts\n",
+      ...cluster("pair", "trace", ["row", "list", "local"]),
+      ...cluster("listed", "span", ["a", "b", "c", "local"]),
+    },
+    { "listed/span-*": 3 },
+  );
+
+  expect(diagnostics).toStrictEqual([]);
+});

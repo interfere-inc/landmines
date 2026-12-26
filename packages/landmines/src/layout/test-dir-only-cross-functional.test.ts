@@ -111,3 +111,28 @@ test("test-dir-only-cross-functional holds an allowlist entry to its exact count
     "remove its test-dir-only-cross-functional allowlist entry",
   );
 });
+
+test("test-dir-only-cross-functional skips ignored tests when it counts a listed folder", () => {
+  const diagnostics = lintLayout(
+    root,
+    "test-dir-only-cross-functional",
+    {
+      ".gitignore": "a-local.test.ts\n",
+      ...workspace("grown", {
+        "test/a-local.test.ts": unit,
+        "test/b.test.ts": unit,
+        "test/c.test.ts": unit,
+      }),
+      ...workspace("exact", {
+        "test/b.test.ts": unit,
+        "test/nested/.gitignore": "*.test.ts\n",
+        "test/nested/c.test.ts": unit.replaceAll("../src", "../../src"),
+      }),
+    },
+    { "grown/test": 1, "exact/test": 1 },
+  );
+
+  expect(diagnostics).toHaveLength(1);
+  expect(diagnostics[0]?.file).toBe("grown/test/b.test.ts");
+  expect(diagnostics[0]?.message).toContain("holds 2 unit tests");
+});

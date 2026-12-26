@@ -3,6 +3,7 @@ import { join, relative, sep } from "node:path";
 import { defineRule } from "@oxlint/plugins";
 
 import { allowlistSchema } from "../lib/allowlist.ts";
+import { notIgnored } from "../lib/lint-ignores.ts";
 import { allowances, isEntryFor } from "./allowance.ts";
 
 const lintedFile = /\.[cm]?[jt]sx?$/u;
@@ -24,6 +25,7 @@ export function scriptsDirectory(root: string, filename: string) {
 function scriptsDirectoryFiles(directory: string) {
   const files: string[] = [];
   const pending = [directory];
+  const linted = notIgnored();
 
   for (let current = pending.pop(); current; current = pending.pop()) {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
@@ -41,7 +43,7 @@ function scriptsDirectoryFiles(directory: string) {
     }
   }
 
-  return files.toSorted();
+  return files.filter((file) => linted(file)).toSorted();
 }
 
 export const noScriptsDirectory = defineRule({
