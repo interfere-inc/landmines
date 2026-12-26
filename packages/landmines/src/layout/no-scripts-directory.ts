@@ -1,4 +1,4 @@
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { defineRule } from "@oxlint/plugins";
 
@@ -83,6 +83,10 @@ export const noScriptsDirectory = defineRule({
             data: { directory: relative(context.cwd, directory) },
           });
 
+          return;
+        }
+
+        if (!existsSync(directory)) {
           return;
         }
 
