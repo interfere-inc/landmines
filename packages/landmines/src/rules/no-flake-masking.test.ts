@@ -339,3 +339,48 @@ test.each(
 )("reports a Playwright timeout call once: %s", (_code, result) => {
   expect(JSON.parse(result.output)).toHaveLength(1);
 });
+
+const production = [
+  "export const queues = { live: { retry: 5 }, test: { retry: 3 } };",
+  "export const environments = { test: { testTimeout: 60_000, hookTimeout: 60_000 } };",
+  'import { createQueue } from "./queue";\nexport const queue = createQueue({ test: { retry: 3 } });',
+];
+
+test.each(lintBatch(production, false, "testing", config, "src/queues.ts"))(
+  "accepts a test key outside Vitest config: %s",
+  (_code, result) => {
+    expect(result.status).toBe(0);
+  },
+);
+
+const sharedConfigs = [
+  'import type { ViteUserConfig } from "vitest/config";\nexport const shared: ViteUserConfig = { test: { retry: 2 } };',
+  'import { defineProject } from "vitest/config";\nexport const unit = defineProject({ test: { retry: 2 } });',
+  'import { mergeConfig } from "vite";\nimport base from "./base";\nexport default mergeConfig(base, { test: { retry: 2 } });',
+  "export default mergeConfig(base, { test: { retry: 2 } });",
+  'import { defineConfig as config } from "vite-plus";\nexport default config({ test: { retry: 2 } });',
+];
+
+test.each(lintBatch(sharedConfigs, false, "testing", config, "src/shared.ts"))(
+  "rejects retries in shared Vitest config: %s",
+  (_code, result) => {
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("Do not retry tests");
+  },
+);
+
+test.each(["vite.config.ts", "vitest.config.mts", "vitest.shared.ts"])(
+  "rejects retries in a plain object exported from %s",
+  (filename) => {
+    const [entry] = lintBatch(
+      ["export default { test: { retry: 2 } };"],
+      false,
+      "testing",
+      config,
+      filename,
+    );
+
+    expect(entry?.[1].status).toBe(1);
+    expect(entry?.[1].output).toContain("Do not retry tests");
+  },
+);
