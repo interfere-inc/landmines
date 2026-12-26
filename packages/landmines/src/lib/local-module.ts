@@ -3,6 +3,7 @@ import { dirname, isAbsolute } from "node:path";
 import { parse } from "@babel/parser";
 import type { Node } from "@babel/types";
 
+import { jsxPlugins } from "./jsx-plugins.ts";
 import { resolveSource } from "./test-owner.ts";
 
 export interface ImportBinding {
@@ -179,7 +180,7 @@ export function localModule(importer: string, specifier: string) {
   try {
     ({ program } = parse(readFileSync(path, "utf8"), {
       sourceType: "unambiguous",
-      plugins: ["typescript", "jsx"],
+      plugins: ["typescript", ...jsxPlugins(path)],
     }));
   } catch (error) {
     if (error instanceof SyntaxError) {

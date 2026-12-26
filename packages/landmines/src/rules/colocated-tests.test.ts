@@ -240,6 +240,24 @@ test("enforces colocation through the repository configuration", () => {
   expect(result.stdout).toContain("landmines(colocated-tests)");
 });
 
+test.each([
+  "const identity = <T>(value: T) => value; export const subject = identity(admit);",
+  "export const subject = <boolean>admit;",
+])("follows a fixture using TypeScript syntax: %s", (code) => {
+  write(
+    "src/recovery/setup.fixture.ts",
+    `import { admit } from './admission'; ${code}`,
+  );
+
+  const result = lint(
+    "test/scenario.test.ts",
+    "import { subject } from '../src/recovery/setup.fixture'; export { subject };",
+  );
+
+  expect(result.status).toBe(1);
+  expect(result.stdout).toContain("src/recovery");
+});
+
 test("finds dynamically imported subjects", () => {
   expect(
     lint(

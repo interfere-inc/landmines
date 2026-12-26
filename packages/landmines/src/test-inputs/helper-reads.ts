@@ -3,6 +3,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { parse } from "@babel/parser";
 import type { ESTree } from "@oxlint/plugins";
 
+import { jsxPlugins } from "../lib/jsx-plugins.ts";
 import { packageDirectory, resolveImport } from "../lib/test-owner.ts";
 import {
   callName,
@@ -123,7 +124,7 @@ function analyse(file: string, directory: string, root: string) {
   try {
     ({ program: parsed } = parse(readFileSync(file, "utf8"), {
       sourceType: "unambiguous",
-      plugins: ["estree", "typescript", "jsx"],
+      plugins: ["estree", "typescript", ...jsxPlugins(file)],
     }));
   } catch (error) {
     if (error instanceof SyntaxError) {

@@ -19,6 +19,8 @@ import {
 } from "@babel/types";
 import type { Node } from "@babel/types";
 
+import { jsxPlugins } from "./jsx-plugins.ts";
+
 export interface ModuleImport {
   specifier: string;
   mode: "import" | "require";
@@ -141,7 +143,7 @@ export function fileImports(filename: string) {
   try {
     file = parse(readFileSync(filename, "utf8"), {
       sourceType: "unambiguous",
-      plugins: ["typescript", "jsx"],
+      plugins: ["typescript", ...jsxPlugins(filename)],
     });
   } catch (error) {
     if (error instanceof SyntaxError) {
