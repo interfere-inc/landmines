@@ -270,6 +270,19 @@ function zero(node: ESTree.Node | undefined) {
   return node?.type === "Literal" && node.value === 0;
 }
 
+function zeroRetry(node: ESTree.Node) {
+  return (
+    zero(node) ||
+    (node.type === "ObjectExpression" &&
+      node.properties.some(
+        (property) =>
+          property.type === "Property" &&
+          keyName(property) === "count" &&
+          zero(property.value),
+      ))
+  );
+}
+
 export const noFlakeMasking = defineRule({
   meta: {
     type: "problem",
@@ -319,8 +332,10 @@ export const noFlakeMasking = defineRule({
       for (const property of node.properties) {
         const key = keyName(property);
 
-        if (key === "retry") {
-          context.report({ node: property, messageId: "retry" });
+        if (property.type === "Property" && key === "retry") {
+          if (!zeroRetry(property.value)) {
+            context.report({ node: property, messageId: "retry" });
+          }
         } else if (key !== null && keys.has(key)) {
           timeouts.push(property);
         }
