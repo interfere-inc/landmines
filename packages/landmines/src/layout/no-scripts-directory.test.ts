@@ -52,3 +52,24 @@ test("no-scripts-directory holds an allowlist entry to its exact file count", ()
     "lower its no-scripts-directory allowlist entry from 2 to 1",
   );
 });
+
+test("no-scripts-directory skips ignored files when it counts a listed folder", () => {
+  const diagnostics = lintLayout(
+    root,
+    "no-scripts-directory",
+    {
+      ".gitignore": "a-local.ts\n",
+      "grown/scripts/a-local.ts": code,
+      "grown/scripts/b.ts": code,
+      "grown/scripts/c.ts": code,
+      "exact/scripts/b.ts": code,
+      "exact/scripts/nested/.gitignore": "*.log\n",
+      "exact/scripts/nested/run.log": "",
+    },
+    { "grown/scripts": 1, "exact/scripts": 1 },
+  );
+
+  expect(diagnostics).toHaveLength(1);
+  expect(diagnostics[0]?.file).toBe("grown/scripts/b.ts");
+  expect(diagnostics[0]?.message).toContain("holds 2 files");
+});

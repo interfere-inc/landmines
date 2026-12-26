@@ -5,6 +5,7 @@ import { defineRule } from "@oxlint/plugins";
 import { z } from "zod";
 
 import { allowlistProperties } from "../lib/allowlist.ts";
+import { notIgnored } from "../lib/lint-ignores.ts";
 import {
   fileImports,
   packageDirectory,
@@ -113,6 +114,8 @@ export const testDirOnlyCrossFunctional = defineRule({
       (pattern) => new RegExp(pattern, "u"),
     );
 
+    const linted = notIgnored();
+
     return {
       Program(program) {
         const filename = context.physicalFilename;
@@ -151,6 +154,7 @@ export const testDirOnlyCrossFunctional = defineRule({
           .filter((file) => file.isFile() && testName.test(file.name))
           .map((file) => join(file.parentPath, file.name))
           .filter((file) => !file.split(sep).includes("node_modules"))
+          .filter((file) => linted(file))
           .toSorted();
 
         if (tests[0] !== filename) {
