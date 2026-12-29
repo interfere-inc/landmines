@@ -5,6 +5,20 @@ const classAttribute = /^(?:class|className|\w+ClassName)$/u;
 const containerUtility = /^!?@container(?:-size)?(?:\/(?<name>[\w-]+))?!?$/u;
 const queryName = /\/(?<name>[\w-]+)$/u;
 const childSelector = /^\[[^\]]*&[>_+~]/u;
+const childUtility = /^!?(?:-?space-[xy]|divide)-/u;
+const pseudoElementSelector = /^\[[^\]]*::/u;
+const pseudoElements = new Set([
+  "before",
+  "after",
+  "first-letter",
+  "first-line",
+  "marker",
+  "selection",
+  "file",
+  "placeholder",
+  "backdrop",
+  "details-content",
+]);
 const joiners = new Set([
   "cn",
   "clsx",
@@ -17,6 +31,10 @@ const joiners = new Set([
 
 function childVariant(variant: string) {
   return variant === "*" || variant === "**" || childSelector.test(variant);
+}
+
+function pseudoElementVariant(variant: string) {
+  return pseudoElements.has(variant) || pseudoElementSelector.test(variant);
 }
 
 function segments(token: string) {
@@ -56,7 +74,12 @@ function utilities(classes: string) {
       containers.add(container.groups?.["name"] ?? "");
     }
 
-    if (parts.some((variant) => childVariant(variant))) {
+    if (
+      childUtility.test(utility) ||
+      parts.some(
+        (variant) => childVariant(variant) || pseudoElementVariant(variant),
+      )
+    ) {
       continue;
     }
 
