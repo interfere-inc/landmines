@@ -37,6 +37,7 @@
     "landmines/package-exports": "error",
     "landmines/package-scripts": "warn",
     "landmines/padding-between-statements": "warn",
+    "landmines/require-workerd-optimizer": "error",
     "landmines/strict-msw": "error",
     "landmines/test-dir-only-cross-functional": "error",
     "landmines/test-file-names": "error"

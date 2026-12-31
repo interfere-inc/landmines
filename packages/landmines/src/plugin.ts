@@ -31,6 +31,7 @@ import { noUnsignaledPoll } from "./rules/no-unsignaled-poll.ts";
 import { packageExports } from "./rules/package-exports.ts";
 import { packageScriptsRule } from "./rules/package-scripts.ts";
 import { paddingBetweenStatements } from "./rules/padding-between-statements.ts";
+import { requireWorkerdOptimizer } from "./rules/require-workerd-optimizer.ts";
 import { strictMsw } from "./rules/strict-msw.ts";
 import { testFileNames } from "./rules/test-file-names.ts";
 import { declaredTestInputs } from "./test-inputs/declared-inputs.ts";
@@ -69,6 +70,7 @@ const plugin = definePlugin({
     "package-exports": packageExports,
     "package-scripts": packageScriptsRule,
     "padding-between-statements": paddingBetweenStatements,
+    "require-workerd-optimizer": requireWorkerdOptimizer,
     "strict-msw": strictMsw,
     "test-dir-only-cross-functional": testDirOnlyCrossFunctional,
     "test-file-names": testFileNames,
