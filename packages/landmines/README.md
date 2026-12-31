@@ -262,6 +262,46 @@ the count grows past it and when it shrinks, so the list only goes down:
 | `no-scripts-directory`           | Code in `scripts/` folders. Use the framework, vendor CLI or maintained GitHub Action that owns the job, or put the code in the package that owns it.                                                                                                                                       |
 | `no-github-scripts`              | `.ts`, `.sh` and `.py` files under `.github`. Use native tool features and maintained Actions.                                                                                                                                                                                              |
 | `package-scripts`                | `package.json` scripts with bespoke names (`build:xyz`) or that run a TypeScript file with `bun`/`node`. Keep to standard task names that call a tool. A warning in the shipped configurations.                                                                                             |
+| `require-workerd-optimizer`      | Raw `cloudflareTest` projects missing the repository's shared dependency pre-bundle. Configure presets or project factories to opt in.                                                                                                                                                      |
+
+For Cloudflare Vitest projects with large import graphs, configure the
+module and export names of the shared includes or project factories.
+Without either list, `require-workerd-optimizer` stays inactive.
+
+```json
+{
+  "landmines/require-workerd-optimizer": [
+    "error",
+    {
+      "presets": [{ "from": "./shared", "name": "includes" }],
+      "factories": [{ "from": "./shared", "name": "workerProject" }],
+      "exemptProjects": ["measured-small"]
+    }
+  ]
+}
+```
+
+```ts
+import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import { defineProject } from "vitest/config";
+import { includes as shared } from "./shared";
+
+export default defineProject({
+  plugins: [cloudflareTest({ remoteBindings: false })],
+  test: {
+    deps: { optimizer: { ssr: { enabled: true, include: [...shared] } } },
+  },
+});
+```
+
+The rule checks literal project objects with a direct plugin call in
+`plugins`. It matches actual imports, including aliases and namespace
+access. Supply the preset directly or spread it into the include array.
+With SSR optimization enabled and no test-specific include, the rule
+also checks `ssr.optimizeDeps.include`. A configured factory can take
+the raw project as its first argument. Use an exact `test.name` exemption
+only after measuring that project's graph. The rule does not inspect
+dependencies or execute dynamic configuration.
 
 Pass `publicApi` (regular expressions matched against the file path) to allow
 TSDoc only in your published packages:

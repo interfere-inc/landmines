@@ -41,6 +41,7 @@ export const categories = {
   "package-exports": "restriction",
   "package-scripts": "restriction",
   "padding-between-statements": "style",
+  "require-workerd-optimizer": "restriction",
   "strict-msw": "correctness",
   "test-dir-only-cross-functional": "restriction",
   "test-file-names": "restriction",
